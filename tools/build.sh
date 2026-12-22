@@ -2,8 +2,10 @@
 # The formatting is rough and I'm not going to bother. Pull requests that fix it are welcome; complaints without one help neither me nor the end user.
 # Builds Stremio Origin (native) for one target:
 #   tools/build.sh mac            -> build/mac/stremioorigin        (the Mac preview, SDL2 + OpenGL 2.1)
+#   tools/build.sh linux          -> build/linux/stremioorigin      (the Linux UI preview, SDL2 + OpenGL 2.1)
 #   tools/build.sh webos          -> build/webos/stremioorigin      (LG webOS, ARMv7, SDL2 + GLES2)
 #   tools/build.sh mac --run      -> build and start it
+#   tools/build.sh linux --run    -> build and start it
 # Third-party code (FreeType, HarfBuzz, FriBidi, cJSON, stb) is compiled once per target into
 # build/<target>/tp/libtp.a and reused until `--clean-tp`.
 set -euo pipefail
@@ -23,6 +25,13 @@ case "$TARGET" in
     TFLAGS="-DSB_MAC=1 -I$MACSDL/include -I$MACSDL/include/SDL2"
     LIBS="$($MACSDL/bin/sdl2-config --static-libs) -Wl,-framework,OpenGL -Wl,-framework,AVFoundation -Wl,-framework,CoreMedia -Wl,-framework,CoreVideo -Wl,-framework,Foundation -Wl,-framework,QuartzCore -lcurl -liconv -lz"   # (AVFoundation: the preview plays the streams)
     PLAT=mac ;;
+  linux)
+    CC="${HOSTCC:-gcc}"; CXX="${HOSTCXX:-g++}"; AR="ar"; WEBPCC="$CC"
+    mkdir -p "$B/shim/OpenGL"
+    for h in gl gl3; do printf '#define GL_GLEXT_PROTOTYPES 1\n#include <GL/gl.h>\n#include <GL/glext.h>\n' > "$B/shim/OpenGL/$h.h"; done
+    TFLAGS="-DSB_MAC=1 -I$B/shim $(sdl2-config --cflags)"
+    LIBS="$(sdl2-config --libs) -lGL -lcurl -lz -ldl -lpthread -lm"
+    PLAT=linux ;;
   webos)
     CC="$ZIG cc -target arm-linux-gnueabi.2.12 -mcpu=cortex_a9 -mfloat-abi=softfp"
     WEBPCC="$ZIG cc -target arm-linux-gnueabi.2.12 -mcpu=cortex_a9-neon -mfloat-abi=softfp"   # libwebp's NEON paths break this compiler's backend: plain C there
@@ -109,7 +118,12 @@ if [ ! -f "$B/tp/libtp.a" ]; then
   $CC $TPQ -c "$TP/cjson/cJSON.c" -o "$B/tp/cJSON.o"
   $CC $TPQ -c "$TP/qrcodegen/qrcodegen.c" -o "$B/tp/qrcodegen.o"
   for f in "$TP"/webp/src/dec/*.c "$TP"/webp/src/dsp/*.c "$TP"/webp/src/utils/*.c; do   # libwebp, decoder only
-    case "$(basename "$f")" in *enc*|*writer*|*quant_levels_utils*|*_sse*|*_msa*|*_mips*) continue;; esac
+    case "$(basename "$f")" in *enc*|*writer*|*quant_levels_utils*|*_msa*|*_mips*) continue;; esac
+    if [ "$TARGET" = linux ]; then
+      case "$(basename "$f")" in *_neon*|*_sse41*) continue;; esac
+    else
+      case "$(basename "$f")" in *_sse*) continue;; esac
+    fi
     $WEBPCC $TPQ -DWEBP_REDUCE_CSP -I$TP/webp -c "$f" -o "$B/tp/webp_$(basename "${f%.c}").o"
   done
   $AR rcs "$B/tp/libtp.a" "$B"/tp/*.o
@@ -142,7 +156,7 @@ for f in "$ROOT"/src/core/*.c "$ROOT"/src/ui/*.c "$ROOT"/src/screens/*.c "$ROOT"
   fi
   OBJS+=("$o")
 done
-if [ "$TARGET" = mac ]; then
+if [ "$TARGET" = mac ] || [ "$TARGET" = linux ]; then
   $CXX $OPT -o "$B/stremioorigin" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS
 else
   $CXX $OPT -Wl,--gc-sections -Wl,-T,"$ROOT/tools/webos-relocs.ld" -o "$B/stremioorigin.dbg" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS   # symbols kept: crash addresses resolve against it
@@ -153,5 +167,5 @@ else
   if [ -n "$BID" ]; then SYM="${SB_SYMBOLS:-$HOME/origin-build/symbols}/webos/$BID"; mkdir -p "$SYM" && cp "$B/stremioorigin.dbg" "$SYM/stremioorigin.dbg"; fi   # and in the private symbols folder, one per build id (crashlist.js resolves crash records through it; never pruned, never committed)
 fi
 ls -l "$B/stremioorigin" | awk '{printf "%s  %.1f MB\n", $NF, $5/1048576}'
-[ $RUN = 1 ] && [ "$TARGET" = mac ] && exec "$B/stremioorigin" "$ROOT/assets"
+[ $RUN = 1 ] && { [ "$TARGET" = mac ] || [ "$TARGET" = linux ]; } && exec "$B/stremioorigin" "$ROOT/assets"
 exit 0

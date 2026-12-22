@@ -3,3 +3,6 @@ dist/
 *.o
 .DS_Store
 tools/crashrelay/.wrangler/
+/archive/
+/research/
+/local.properties
