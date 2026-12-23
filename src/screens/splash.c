@@ -49,13 +49,17 @@ void splash_draw(void) {
   if (signedAt > 0) { login_backdrop_draw(); login_loading_draw(signedAt, 1); gfx_opacity_pop(); return; } /* right after signing in: the same loading carries on, no mark */
   { float g = ease_apply(EASE_IN_OUT, t / 1.1f), sp = 1 + 0.9f * (1 - ease_apply(EASE_OUT, t / 1.6f)); /* the glows: from the middle out round their corners as the screen comes, then drifting round them */
     orbs_step(&orbs, app_dt() * 2.2f, 0, sp, 2.2f); orbs_draw_col(&orbs, g, 0xb08cff, 0x7a4cf0); } /* (always the mark's purple, whatever the accent; their drift twice as quick here, the screen is short) */
-  float k = ease_apply(EASE_OUT, (t - 0.05f) / 0.7f), kp = ease_apply(EASE_OUT, (t - 0.3f) / 0.5f), kt = ease_apply(EASE_OUT, (t - 0.45f) / 0.7f);
+  float k = ease_apply(EASE_OUT, (t - 0.05f) / 0.7f), kt = ease_apply(EASE_OUT, (t - 0.45f) / 0.7f);
   float s = 0.96f + 0.04f * k;
   if (gone) { s = outS + (1.05f - outS) * lv; } else outS = s;
+  static char spIcon[1100]; if (!spIcon[0]) snprintf(spIcon, sizeof spIcon, "file://%s/splashicon.png", plat_asset_dir()); /* nuvio: use new Origin Nuvio icon */
   gfx_scale_push(s, s, cx, cy);
-  gfx_opacity_push(k); gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R, RGB(0x6a, 0x45, 0xe0), RGB(0x2f, 0x1a, 0x9e)); gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R, WHITE_A(26), WHITE_A(0)); /* (its light from the top, inside the circle) */ gfx_opacity_pop();
-  { float S = 2 * R * 512 / 264.0f; gfx_opacity_push(kp); icon_draw("o_play", cx - S * 256 / 512 + 6 * (1 - kp), cy - S * 226 / 512, S, WHITE_A(255)); gfx_opacity_pop(); }
+  { float asp = 1.0f; GLuint tex = img_get(spIcon, 400, 400, &asp);
+    gfx_opacity_push(k);
+    if (tex) gfx_image(tex, cx - R, cy - R, 2 * R, 2 * R, 0, WHITE_A(255), 0, 0, 1, 1);
+    else { gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R * 0.44f, RGB(0x16, 0x13, 0x26), RGB(0x0c, 0x0b, 0x13)); }
+    gfx_opacity_pop(); }
   gfx_scale_pop();
-  gfx_opacity_push(kt); text_draw("ORIGIN", cx + 10, cy + R + 56 + 8 * (1 - kt), 40, 700, WHITE_A(240), 20 - 6 * kt, 0, ALIGN_CENTER); gfx_opacity_pop();
+  gfx_opacity_push(kt); text_draw("ORIGIN NUVIO", cx + 6, cy + R + 56 + 8 * (1 - kt), 38, 700, WHITE_A(240), 16 - 5 * kt, 0, ALIGN_CENTER); gfx_opacity_pop();
   gfx_opacity_pop();
 }
