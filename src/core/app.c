@@ -448,7 +448,7 @@ static void topnav_paint(void) {
   tween_to(&topNav.setRot, chipFocused(NAV_SET) ? 90 : 0, 0.5f, EASE_OUT);
 }
 static Scr chipScr(int i) { return i == NAV_SEARCH ? SCR_SEARCH : i == NAV_SET ? SCR_SET : i == NAV_DISC ? SCR_DISC : i == NAV_HOME ? SCR_HOME : SCR_LIB; }
-void topnav_focus(void) { topNav.active = 1; topnav_paint(); }
+void topnav_focus(void) { if (SCR == SCR_DETAIL) return; /* nuvio: top bar disabled on Detail */ topNav.active = 1; topnav_paint(); }
 void topnav_switch(int i) {
   i = i < 0 ? 0 : i > 4 ? 4 : i;
   if (i == topNav.idx && (app_is_board(SCR) || SCR == SCR_SEARCH || SCR == SCR_SET)) return;
@@ -583,16 +583,28 @@ static void face_act(int i, int b) { (void)i; (void)b; app_overlay_close(); face
 float topnav_editk; /* the Appearance studio (screens/board.c): 0..1 as it opens: the Settings + Search pill goes up and away, the tabs' capsule narrows to the studio's title; the clock pill stays (Colour and Clock show on it) */
 const char *topnav_edit_label = "Appearance"; /* the capsule's words while it is open (English: translated here) */
 /* the tabs' capsule, from its left end to its right (right to left the tabs stand the other way round) */
+static int ptr_near_top(void); /* defined beside PTR below */
 static void caps_span(float *x0, float *x1) { int a = app_rtl() ? NAV_LIB : NAV_DISC, b = app_rtl() ? NAV_DISC : NAV_LIB; *x0 = topNav.chipX[a] - 8; *x1 = topNav.chipX[b] + topNav.chipW[b] + 8; }
 void topnav_draw(void) {
   if (!topNav.laidOut) topnav_paint();
   int signin = SCR == SCR_LOGIN; float pg = revpanel_page_k(); /* the reviews risen into the title page: the bar goes up and away for its buttons */
   if (pg >= 0.999f) return;
-  if (!signin && pg < 0.3f) for (int i = 0; i < 5; i++) { float h = i < 2 ? CLOCK_PH : 66; hit_add_nav(topNav.chipX[i], 50 - h / 2, topNav.chipW[i], h, chip_focus, chip_act, i, 0); }
+  /* nuvio: hide tabs + corner pills on Detail, or auto-hide after 3s when enabled (clock stays visible) */
+  int onDetail = (SCR == SCR_DETAIL);
+  if (onDetail && topNav.active) { topNav.active = 0; topnav_flush(1); }
+  static int navLastScr = -1; static double navShowAt;
+  static float navOut, navOutV;
+  if ((int)SCR != navLastScr) { navLastScr = (int)SCR; navShowAt = NOW; }
+  if (topNav.active || topNav.want >= 0 || ptr_near_top() || topnav_editk > 0.01f) navShowAt = NOW;
+  int autoHide = !signin && !onDetail && !strcmp(store_get("topBarAutoHide", "false"), "true");
+  float navWant = (onDetail || (autoHide && NOW - navShowAt > 3.0)) ? 1.0f : 0.0f;
+  { float w = 11.0f, dt = DT > 0.05f ? 0.05f : DT; navOutV += (w * w * (navWant - navOut) - 2 * w * navOutV) * dt; navOut += navOutV * dt; if (fabsf(navWant - navOut) < 0.002f && fabsf(navOutV) < 0.01f) { navOut = navWant; navOutV = 0; } }
+  float nt = navOut < 0 ? 0 : navOut > 1 ? 1 : navOut, na = nt < 0.15f ? 0 : nt > 0.75f ? 1 : (nt - 0.15f) / 0.6f;
+  if (!signin && pg < 0.3f && !onDetail && nt < 0.3f) for (int i = 0; i < 5; i++) { float h = i < 2 ? CLOCK_PH : 66; hit_add_nav(topNav.chipX[i], 50 - h / 2, topNav.chipW[i], h, chip_focus, chip_act, i, 0); }
   static float barOut, barV; { float want = btr_melt() > 0.04f && !homeedit_on() ? 1.0f : 0.0f, /* (the studio's trailer preview: the bar stays, it says where one is) */ w = 11.0f, dt = DT > 0.05f ? 0.05f : DT; barV += (w * w * (want - barOut) - 2 * w * barV) * dt; barOut += barV * dt; if (fabsf(want - barOut) < 0.002f && fabsf(barV) < 0.01f) { barOut = want; barV = 0; } } /* its own motion: a spring that starts softly, travels and settles (half a second), turning back smoothly from wherever it is */
-  float mt = barOut < 0 ? 0 : barOut > 1 ? 1 : barOut, ma = mt < 0.15f ? 0 : mt > 0.75f ? 1 : (mt - 0.15f) / 0.6f, rv = ease_apply(EASE_CSS_EASE, app_reveal_x(0, 0.4f)) * (1 - ma * ma * (3 - 2 * ma)); rv *= 1 - pg; if (rv < 1) gfx_opacity_push(rv); /* the background trailer: the bar rises out of the screen, fading across the middle of its way, and comes back as it goes */ float lift = -70 * pg - 140 * mt; if (lift < 0) gfx_offset_push(0, lift);
+  float mt = barOut < 0 ? 0 : barOut > 1 ? 1 : barOut, ma = mt < 0.15f ? 0 : mt > 0.75f ? 1 : (mt - 0.15f) / 0.6f, rv = ease_apply(EASE_CSS_EASE, app_reveal_x(0, 0.4f)) * (1 - ma * ma * (3 - 2 * ma)); rv *= 1 - pg; float navRv = rv * (1 - na * na * (3 - 2 * na)); if (navRv < 1) gfx_opacity_push(navRv); /* the background trailer: the bar rises out of the screen, fading across the middle of its way, and comes back as it goes */ float lift = -70 * pg - 140 * mt, navLift = lift - 140 * nt; if (navLift < 0) gfx_offset_push(0, navLift);
   float nx = nudge_x(&topNav.nudge), ny = nudge_y(&topNav.nudge);
-  if (!signin) {
+  if (!signin && navRv > 0.002f) {
     /* its first appearance (the app opening, a sign-in): the capsule opens out of Home, Discover and Library gliding
        out from under it as they come in, Search and Settings just after (an Android app opening from its place) */
     float op = ease_apply(EASE_SNAP, app_reveal_x(0.05f, 0.6f)), opT = ease_apply(EASE_SNAP, app_reveal_x(0.15f, 0.5f)), opC = app_reveal_x(0.3f, 0.4f);
@@ -650,8 +662,8 @@ void topnav_draw(void) {
       text_draw(elCur, (cx0 + cx1) / 2, ty, 32, 700, WHITE_A((int)(255 * sk)), 0, 0, ALIGN_CENTER); gfx_opacity_pop();
       }
   }
-  if (lift < 0) gfx_offset_pop();
-  if (rv < 1) gfx_opacity_pop();
+  if (navLift < 0) gfx_offset_pop();
+  if (navRv < 1) gfx_opacity_pop();
   lglass_light(0); if (!welcome_is_open()) { float ck = (1 - ma * ma * (3 - 2 * ma)) * (1 - pg); /* (the studio: the clock stays, a preview of Colour and Clock) */ if (ck < 1) gfx_opacity_push(ck); if (lift < 0) gfx_offset_push(0, lift); clock_draw(); if (lift < 0) gfx_offset_pop(); if (ck < 1) gfx_opacity_pop(); } /* the clock: never faded in with the page (it stays where it is through signing in, the start screen and the guide); away only with the bar for a trailer or the reviews */
 }
 void app_clock_top(void) { extern int welcome_covers(void); if (splash_signed_in() || welcome_covers()) { lglass_light(0); clock_draw(); } } /* (only while the guide really covers the page: a guide left open under a film drew Home's clock over the player's) */ /* over the start screen and the guide: the same clock, in its place */
@@ -987,6 +999,7 @@ __attribute__((weak)) int plat_has_color_keys(void) { return 1; } /* the remote 
 static void ptr_show(void) { PTR.arrowHid = 0; PTR.activeAt = NOW; if (PTR.tvHid) { PTR.tvHid = 0; plat_pointer_visible(1); } if (PTR.on) return; PTR.on = 1; PTR.hasHv = 0; }
 static void ptr_hide(void) { if (!PTR.on) return; PTR.on = 0; PTR.hasHv = 0; }
 static void ptr_put_away(void) { ptr_hide(); if (!PTR.tvHid) { PTR.tvHid = 1; plat_pointer_visible(0); } } /* the TV's own pointer too, as its own apps do (the app's state alone left it on screen) */
+static int ptr_near_top(void) { return PTR.on && PTR.y < 140.0f; } /* nuvio: top bar auto-hide hover */
 void app_pointer_rest(void) { if (PTR.on && !PTR.down) ptr_put_away(); } /* the film's controls faded by themselves: the pointer goes with them */
 #define PTR_IDLE 5.0 /* a hand held still this long: the pointer goes away, as on the TV's own screens */
 static void ptr_idle(void) { if (!PTR.down && (PTR.on || !PTR.tvHid) && NOW - PTR.activeAt > PTR_IDLE && plat_pointer_can_hide()) ptr_put_away(); } /* (the TV's pointer up while the app's waits for a real movement (after an arrow, the hand took the remote): it goes too) */ /* (never while a press is held: a long press, the seek bar dragged) */

@@ -2298,7 +2298,9 @@ static void st_layout(SLay *L, int cat, int confirm) {
     for (int i = 2; i < n; i++) { int j = i - 2; si_add(L, IK_SW, 0, 80.0f * (j % 5), y + 80.0f * (j / 5), 60, 60, lb[i], v[i])->ci = j; }
     y += 80.0f * ((n - 2 + 4) / 5) - 20 + 18; L->nameY = y; y += 32; L->h = y + 26; return;
   case C_LAYOUT: for (int i = 0; i < NLAY; i++) y += si_row(L, IK_OPT, 0, y, LAY_NAME[i], LAY_VAL[i]) + 12;
-    y += si_row(L, IK_STEP, 0, y, "Size", NULL) + 12; y += si_row(L, IK_ACT, A_RESET, y, "Reset Home", NULL) + 12; break;
+    y += si_row(L, IK_STEP, 0, y, "Size", NULL) + 12;
+    y += si_row(L, IK_SWITCH, 1, y, "Auto-hide top bar", NULL) + 12; /* nuvio */
+    y += si_row(L, IK_ACT, A_RESET, y, "Reset Home", NULL) + 12; break;
   case C_ROWS: y += si_row(L, IK_ACT, A_ARRANGE, y, "Arrange rows", NULL) + 12; if (home_rows_only()) y += si_row(L, IK_ACT, A_RESET, y, "Reset Home", NULL) + 12; break;
   case C_TRAILERS: { int off = !strcmp(store_get("bgTrailer", settings_look_default("bgTrailer")), "false");
     y += si_row(L, IK_SWITCH, 0, y, "On Home", NULL) + 12;
@@ -2481,7 +2483,7 @@ static void st_leave_quiet(void) { if (!ED.on) return; extern float topnav_editk
   store_preview_clear(); accent_scope(NULL, NULL, NULL); accent_fade_time(0); app_clock_refresh(); tween_set(&ED.pill, 0); tween_set(&ED.rk, 0); tween_set(&ED.ak, 0); topnav_editk = 0; }
 static void st_close(Board *b) { st_finish(b, 0); }
 static void st_reset_all(Board *b) { store_preview_clear(); store_set("homeLayout", "");
-  if (!home_rows_only()) { static const char *const K[] = { "accent", "clockFormat", "spoilers", "ssDelay", "bgTrailer", "trailerPlace", "bgTrailerVol" }; store_set("homeScale", "100"); store_set("homeStyle", "0"); for (size_t i = 0; i < sizeof K / sizeof K[0]; i++) store_set(K[i], settings_look_default(K[i])); }
+  if (!home_rows_only()) { static const char *const K[] = { "accent", "clockFormat", "spoilers", "ssDelay", "bgTrailer", "trailerPlace", "bgTrailerVol" }; store_set("homeScale", "100"); store_set("homeStyle", "0"); for (size_t i = 0; i < sizeof K / sizeof K[0]; i++) store_set(K[i], settings_look_default(K[i])); store_set("topBarAutoHide", "false"); } /* nuvio */
   board_home_relayout(); int n = first_visible_row(b, 0, 1); if (b->rowIdx >= b->n || b->rows[b->rowIdx].shelved) b->rowIdx = n >= 0 ? n : 0; app_edit_kick(-1, 1); fprintf(stderr, "[home] studio: reset\n"); }
 static void st_scale(Board *b, int k) { int v = atoi(store_get("homeScale", "100")), mx = scale_max(); if (v < 40 || v > 130) v = 100; if (v > mx) v = mx; v += (k == K_RIGHT ? 10 : -10); if (v < 40 || v > mx) { nudge_start(&b->nudge, k); return; } char t[8]; snprintf(t, sizeof t, "%d", v); store_set("homeScale", t); board_home_rescale(); app_edit_kick(k == K_RIGHT ? 1 : -1, 1); sound_play(SND_TOGGLE); }
 static void st_volume(Board *b, int k) { const char *v[10]; int n = settings_choices("bgTrailerVol", v, NULL, 10), ci = 0; const char *cur = store_get("bgTrailerVol", settings_look_default("bgTrailerVol")); for (int i = 0; i < n; i++) if (!strcmp(v[i], cur)) ci = i;
@@ -2504,7 +2506,9 @@ static int edit_key(Board *b, int k) {
   if ((k == K_LEFT || k == K_RIGHT) && t->kind == IK_STEP) { if (t->act == 0) st_scale(b, k); else st_volume(b, k); return 1; } /* (each step kept at once) */
   if (k == K_OK) {
     if (t->kind == IK_OPT || t->kind == IK_SW || t->kind == IK_TILE) st_commit(b, t);
-    else if (t->kind == IK_SWITCH) { int on = strcmp(store_get("bgTrailer", settings_look_default("bgTrailer")), "false") != 0; store_set("bgTrailer", on ? "false" : "true"); btr_key(0); app_edit_kick(on ? -1 : 1, 0.7f); sound_play(SND_TOGGLE); } /* (off: any preview stops) */
+    else if (t->kind == IK_SWITCH) {
+      if (t->act == 1) { int on = !strcmp(store_get("topBarAutoHide", "false"), "true"); store_set("topBarAutoHide", on ? "false" : "true"); app_edit_kick(on ? -1 : 1, 0.7f); sound_play(SND_TOGGLE); } /* nuvio */
+      else { int on = strcmp(store_get("bgTrailer", settings_look_default("bgTrailer")), "false") != 0; store_set("bgTrailer", on ? "false" : "true"); btr_key(0); app_edit_kick(on ? -1 : 1, 0.7f); sound_play(SND_TOGGLE); } } /* (off: any preview stops) */
     else if (t->kind == IK_ACT) {
       if (t->act == A_ARRANGE) arr_enter(b);
       else if (t->act == A_RESET) { st_fade_from(0); ED.confirm = 1; st_build(); ED.sel = st_act_item(A_CANCEL); ED.restAt = app_now(); } /* "Reset everything?": Cancel first */
@@ -2638,7 +2642,7 @@ static void st_item_draw(Board *b, int cat, const SItem *t, float X, float Y, in
   float ty = t->stack ? Y + 17 : Y + t->h / 2 - t->nl * ROW_LH / 2 + (ROW_LH - text_line_height(26)) / 2.0f, cy = t->stack ? Y + t->h - 32 : Y + t->h / 2; /* (a stepper's control under its word when they don't fit side by side) */
   text_draw_wrapped(T(t->lb), lx, ty, t->room, t->nl, 26, 500, lc, 0, al, ROW_LH);
   if (t->kind == IK_OPT) { if (kept) icon_draw("check", rtl ? ex : ex - 28, cy - 14, 28, tc); }
-  else if (t->kind == IK_SWITCH) { float k = ED.swk.v, sw = 72, sh = 40, sx = rtl ? ex : ex - sw, sy = cy - sh / 2, kx = rtl ? sx + sw - 4 - 32 - (sw - 40) * k : sx + 4 + (sw - 40) * k;
+  else if (t->kind == IK_SWITCH) { float k = t->act == 1 ? (!strcmp(store_get("topBarAutoHide", "false"), "true") ? 1.0f : 0.0f) : ED.swk.v, sw = 72, sh = 40, sx = rtl ? ex : ex - sw, sy = cy - sh / 2, kx = rtl ? sx + sw - 4 - 32 - (sw - 40) * k : sx + 4 + (sw - 40) * k;
     gfx_rrect(sx, sy, sw, sh, sh / 2, col_mix(WHITE_A((int)(46 * a)), WHITE_A((int)(235 * a)), k)); gfx_circle(kx + 16, sy + sh / 2, 16, col_mix(WHITE_A((int)(255 * a)), RGBA(22, 22, 30, (int)(255 * a)), k)); }
   else if (t->kind == IK_STEP && t->act == 0) { int lv = (int)(home_k() * 100 + 0.5f), mx = scale_max(); char sz[12]; snprintf(sz, sizeof sz, "%d%%", lv); /* Size: − 100% + (right to left: − on the right) */
     float d = rtl ? 1 : -1, px = rtl ? ex : ex - 28, vx = ex + d * (28 + 14 + 42), mxx = rtl ? ex + 28 + 14 + 84 + 14 : ex - 28 - 14 - 84 - 14 - 28, iy = cy - 14;

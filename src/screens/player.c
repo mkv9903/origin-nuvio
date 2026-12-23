@@ -931,12 +931,15 @@ static int aud_bad(const VidTrack *t) {
 }
 /* the TV's list, its codecs and languages filled from the file's own tracks (same order) where the TV leaves them
    out (a dub it does not name shows by its language, not as Audio 2); every list of the audio tracks reads this one */
+static void aud_label(const VidTrack *t, char *out, size_t cap); /* nuvio: rebuild name after MKV fallback */
 static int aud_list(VidTrack *ts, int max) {
   int n = video_audio_tracks(ts, max); if (!n || !mkv_listed(mkv)) return n;
   MkvAudio ma[16]; int m = mkv_audio_tracks(mkv, ma, 16);
   if (m == n) for (int i = 0; i < n; i++) {
-    if (!ts[i].codec[0]) { snprintf(ts[i].codec, sizeof ts[i].codec, "%s", ma[i].codec); if (!ts[i].channels) ts[i].channels = ma[i].channels; }
-    if ((!ts[i].lang[0] || !strcmp(ts[i].lang, "und")) && ma[i].lang[0] && strcmp(ma[i].lang, "und")) snprintf(ts[i].lang, sizeof ts[i].lang, "%s", ma[i].lang); }
+    int chg = 0;
+    if (!ts[i].codec[0]) { snprintf(ts[i].codec, sizeof ts[i].codec, "%s", ma[i].codec); if (!ts[i].channels) ts[i].channels = ma[i].channels; chg = 1; }
+    if ((!ts[i].lang[0] || !strcmp(ts[i].lang, "und")) && ma[i].lang[0] && strcmp(ma[i].lang, "und")) snprintf(ts[i].lang, sizeof ts[i].lang, "%s", ma[i].lang);
+    if ((chg || !ts[i].name[0]) && ts[i].codec[0]) aud_label(&ts[i], ts[i].name, sizeof ts[i].name); }
   return n;
 }
 static void play_av(char *hdr, size_t hc, char *codec, size_t cc, char *chs, size_t sc); /* (below, by the info line) */

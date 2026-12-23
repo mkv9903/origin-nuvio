@@ -144,14 +144,27 @@ static const char *ALIAS[][2] = { { "en", "eng" }, { "ar", "ara" }, { "fr", "fre
   { "hu", "hun" }, { "bg", "bul" }, { "uk", "ukr" }, { "sr", "srp" }, { "hr", "hrv" }, { "sk", "slo" }, { "slk", "slo" }, { "sl", "slv" }, { "id", "ind" }, { "ms", "may" }, { "msa", "may" }, { "th", "tha" }, { "vi", "vie" },
   { "bs", "bos" }, { "et", "est" }, { "lv", "lav" }, { "lt", "lit" }, { "sq", "alb" }, { "sqi", "alb" }, { "mk", "mac" }, { "mkd", "mac" }, { "is", "ice" }, { "isl", "ice" }, { "ca", "cat" },
   { "eu", "baq" }, { "eus", "baq" }, { "gl", "glg" }, { "ka", "geo" }, { "kat", "geo" }, { "hy", "arm" }, { "hye", "arm" }, { "bn", "ben" }, { "ta", "tam" }, { "te", "tel" }, { "ur", "urd" },
-  { "ml", "mal" }, { "si", "sin" }, { "tl", "tgl" }, { "fil", "tgl" }, { "ku", "kur" }, { "mn", "mon" }, { "slk", "slo" }, { "hrv", "hrv" }, { NULL, NULL } }; /* (every language Settings offers: a two- or three-letter code, one name) */
+  { "ml", "mal" }, { "si", "sin" }, { "tl", "tgl" }, { "fil", "tgl" }, { "ku", "kur" }, { "mn", "mon" }, { "slk", "slo" }, { "hrv", "hrv" },
+  /* nuvio: Indian languages (ISO 639-1 / 639-2) */
+  { "as", "asm" }, { "gu", "guj" }, { "kn", "kan" }, { "ks", "kas" }, { "mr", "mar" }, { "ne", "nep" },
+  { "or", "ori" }, { "pa", "pan" }, { "sa", "san" }, { "sd", "snd" }, { NULL, NULL } }; /* (every language Settings offers: a two- or three-letter code, one name) */
 /* a track's language as a name (the player's chips and lists) */
 static const char *LANGS[][2] = { { "en", "English" }, { "eng", "English" }, { "fr", "French" }, { "fre", "French" }, { "fra", "French" }, { "es", "Spanish" }, { "spa", "Spanish" }, { "de", "German" }, { "ger", "German" }, { "deu", "German" },
   { "it", "Italian" }, { "ita", "Italian" }, { "pt", "Portuguese" }, { "por", "Portuguese" }, { "ru", "Russian" }, { "rus", "Russian" }, { "ar", "Arabic" }, { "ara", "Arabic" }, { "tr", "Turkish" }, { "tur", "Turkish" },
   { "pl", "Polish" }, { "pol", "Polish" }, { "nl", "Dutch" }, { "dut", "Dutch" }, { "nld", "Dutch" }, { "sv", "Swedish" }, { "swe", "Swedish" }, { "ja", "Japanese" }, { "jpn", "Japanese" }, { "ko", "Korean" }, { "kor", "Korean" },
   { "zh", "Chinese" }, { "chi", "Chinese" }, { "zho", "Chinese" }, { "hi", "Hindi" }, { "hin", "Hindi" }, { "he", "Hebrew" }, { "heb", "Hebrew" }, { "el", "Greek" }, { "gre", "Greek" }, { "ell", "Greek" }, { "ro", "Romanian" }, { "rum", "Romanian" }, { "ron", "Romanian" },
   { "hu", "Hungarian" }, { "hun", "Hungarian" }, { "cs", "Czech" }, { "cze", "Czech" }, { "ces", "Czech" }, { "da", "Danish" }, { "dan", "Danish" }, { "fi", "Finnish" }, { "fin", "Finnish" }, { "no", "Norwegian" }, { "nor", "Norwegian" }, { "nb", "Norwegian" }, { "nob", "Norwegian" },
-  { "uk", "Ukrainian" }, { "ukr", "Ukrainian" }, { "th", "Thai" }, { "tha", "Thai" }, { "vi", "Vietnamese" }, { "vie", "Vietnamese" }, { "id", "Indonesian" }, { "ind", "Indonesian" }, { "fa", "Persian" }, { "per", "Persian" }, { "fas", "Persian" }, { NULL, NULL } };
+  { "uk", "Ukrainian" }, { "ukr", "Ukrainian" }, { "th", "Thai" }, { "tha", "Thai" }, { "vi", "Vietnamese" }, { "vie", "Vietnamese" }, { "id", "Indonesian" }, { "ind", "Indonesian" }, { "fa", "Persian" }, { "per", "Persian" }, { "fas", "Persian" },
+  /* nuvio: Indian languages (audio, embedded & external subtitles) */
+  { "as", "Assamese" }, { "asm", "Assamese" }, { "bn", "Bengali" }, { "ben", "Bengali" },
+  { "brx", "Bodo" }, { "doi", "Dogri" }, { "gu", "Gujarati" }, { "guj", "Gujarati" },
+  { "kn", "Kannada" }, { "kan", "Kannada" }, { "ks", "Kashmiri" }, { "kas", "Kashmiri" },
+  { "kok", "Konkani" }, { "mai", "Maithili" }, { "ml", "Malayalam" }, { "mal", "Malayalam" },
+  { "mni", "Manipuri" }, { "mr", "Marathi" }, { "mar", "Marathi" }, { "ne", "Nepali" }, { "nep", "Nepali" },
+  { "or", "Odia" }, { "ori", "Odia" }, { "pa", "Punjabi" }, { "pan", "Punjabi" },
+  { "sa", "Sanskrit" }, { "san", "Sanskrit" }, { "sat", "Santali" }, { "sd", "Sindhi" }, { "snd", "Sindhi" },
+  { "si", "Sinhala" }, { "sin", "Sinhala" }, { "ta", "Tamil" }, { "tam", "Tamil" },
+  { "te", "Telugu" }, { "tel", "Telugu" }, { "ur", "Urdu" }, { "urd", "Urdu" }, { NULL, NULL } };
 /* OpenSubtitles' own codes, ahead of the list above */
 static const char *SUBNAMES[][2] = { { "spl", "Spanish (LA)" }, { "pob", "Portuguese (BR)" }, { "hrv", "Croatian" }, { "bul", "Bulgarian" }, { "bos", "Bosnian" }, { "srp", "Serbian" }, { "slo", "Slovak" }, { "slk", "Slovak" },
   { "slv", "Slovenian" }, { "est", "Estonian" }, { "lav", "Latvian" }, { "lit", "Lithuanian" }, { "alb", "Albanian" }, { "sqi", "Albanian" }, { "mac", "Macedonian" }, { "mkd", "Macedonian" }, { "ice", "Icelandic" },
@@ -167,7 +180,7 @@ const char *subs_lang_canon(const char *code, char *out, size_t cap) { char k[16
   if (!a && !lookup(LANGS, k)) { const char *c = code_of_name(code); if (c) { base_code(c, k, sizeof k); a = lookup(ALIAS, k); } } /* (a name, not a code: its code) */
   snprintf(out, cap, "%s", a ? a : k); return out; }
 int subs_lang_match(const char *a, const char *b) { if (!a || !b || !*a || !*b) return 0; char x[16], y[16]; return !strcmp(subs_lang_canon(a, x, sizeof x), subs_lang_canon(b, y, sizeof y)); }
-const char *subs_lang_name(const char *code) { char k[16]; base_code(code, k, sizeof k); return *k ? lookup(LANGS, k) : NULL; }
+const char *subs_lang_name(const char *code) { char k[16]; base_code(code, k, sizeof k); if (!*k) return NULL; const char *n = lookup(LANGS, k); return n ? n : lookup(SUBNAMES, k); } /* nuvio: include SUBNAMES for audio & embedded subs */
 const char *subs_sub_name(const char *code) { char k[16]; base_code(code, k, sizeof k); if (!*k) return NULL; const char *n = lookup(SUBNAMES, k); return n ? n : lookup(LANGS, k); }
 
 /* ---- fetching on a thread of their own ----

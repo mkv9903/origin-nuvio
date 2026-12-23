@@ -105,7 +105,7 @@ typedef struct { char name[64]; int an, b, i; uint32_t c; } AssStyle;
 typedef struct { int resX, resY, nst; AssStyle st[48]; char main[64]; } AssHdr;
 typedef struct {
   int num, type, n, kind;            /* kind 0 = not text, 1 SubRip-like text, 2 ASS */
-  char codec[32], lang[16], bcp[24], name[128]; int def, forced, sdh, encrypted, channels;
+  char codec[32], lang[16], bcp[24], name[128]; int def, forced, sdh, encrypted, channels, haveLang; /* nuvio */
   int dvProfile, dvEl;               /* Dolby Vision (its BlockAdditionMapping): the profile (0 none), an enhancement layer */
   unsigned char *priv; long privLen; int compAlgo; unsigned char *compSet; long compSetLen; int hasComp;
 } Track;
@@ -206,7 +206,7 @@ static int each_track(void *c_, unsigned id, long d, long long sz, long at) { Ct
     case ID_TRACKTYPE: t->type = (int)read_uint(c->b, d, sz); break;
     case ID_CODECID: read_str(c->b, d, sz, t->codec, sizeof t->codec); break;
     case ID_CODECPRIV: free(t->priv); t->priv = malloc(sz + 1); memcpy(t->priv, c->b + d, sz); t->priv[sz] = 0; t->privLen = (long)sz; break;
-    case ID_LANG: read_str(c->b, d, sz, t->lang, sizeof t->lang); break;
+    case ID_LANG: read_str(c->b, d, sz, t->lang, sizeof t->lang); t->haveLang = 1; break; /* nuvio */
     case ID_LANGBCP: read_str(c->b, d, sz, t->bcp, sizeof t->bcp); break;
     case ID_NAME: read_str(c->b, d, sz, t->name, sizeof t->name); break;
     case ID_FLAGDEFAULT: t->def = read_uint(c->b, d, sz) != 0; break;
@@ -219,7 +219,7 @@ static int each_tracks(void *c_, unsigned id, long d, long long sz, long at) { C
   if (id != ID_TRACKENTRY || sz < 0 || c->info->ntr >= 64) return 0;
   Track *t = &c->info->tr[c->info->ntr]; memset(t, 0, sizeof *t); strcpy(t->lang, "eng"); t->def = 1;
   Ctx k = *c; k.t = t; each(c->b, c->n, d, d + (long)sz, each_track, &k);
-  if (t->bcp[0] && (!t->lang[0] || !strcmp(t->lang, "und"))) { char *dash = strchr(t->bcp, '-'); if (dash) *dash = 0; snprintf(t->lang, sizeof t->lang, "%s", t->bcp); }
+  if (t->bcp[0] && (!t->haveLang || !t->lang[0] || !strcmp(t->lang, "und"))) { char *dash = strchr(t->bcp, '-'); if (dash) *dash = 0; snprintf(t->lang, sizeof t->lang, "%s", t->bcp); } /* nuvio: respect LanguageBCP47 when legacy Language is omitted */
   if (!strcmp(t->lang, "und")) t->lang[0] = 0;
   c->info->ntr++; return 0; }
 static void parse_tracks(Info *info, cu8 *b, long n, long d, long long sz) { Ctx c = { b, n, info, NULL, NULL, 0, 0 }; info->ntr = 0; each(b, n, d, d + (long)sz, each_tracks, &c); info->haveTracks = 1; }

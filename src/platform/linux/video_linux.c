@@ -99,11 +99,8 @@ int video_audio_tracks(VidTrack *out, int max) {
   if (!e) {
     if (max < 2) return 0;
     memset(out, 0, 2 * sizeof *out);
-    snprintf(out[0].lang, 16, "eng");
-    snprintf(out[0].name, 64, "English");
+    /* Leave lang/name empty so aud_list() fills real MKV track metadata when available. */
     out[0].idx = 0;
-    snprintf(out[1].lang, 16, "fre");
-    snprintf(out[1].name, 64, "French");
     out[1].idx = 1;
     return 2;
   }
