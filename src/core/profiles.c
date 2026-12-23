@@ -3,6 +3,9 @@
    profile-<pacct>-<id>.json beside it, read only while it is in use. */
 #include "core/profiles.h"
 #include "core/store.h"
+/* nuvio */
+#include "core/nuvio.h"
+#include "core/nuvio_glue.h"
 #include "platform/plat.h"
 #include "sha256.h"
 #include <stdio.h>
@@ -133,8 +136,76 @@ static cJSON *read_person(const char *id) { char f[1200]; profiles_file_of(id, f
 static void *switch_run(void *a) { (void)a; plat_thread_background(5); char id[12]; pthread_mutex_lock(&SWT.mu); snprintf(id, sizeof id, "%s", SWT.id); pthread_mutex_unlock(&SWT.mu);
   store_writes_wait(); cJSON *t = read_person(id); /* (its file as last written: a switch away a moment ago queues that write, and a switch straight back read the file before it, losing what was just set) */ pthread_mutex_lock(&SWT.mu); SWT.tree = t; SWT.ready = 1; pthread_mutex_unlock(&SWT.mu); return NULL; }
 int profiles_switching(void) { return SWT.busy; }
+static int nv_idx_of_id(const char *id) {
+  if (!id || !strcmp(id, PROF_MAIN)) return 1;
+  if (!strncmp(id, "nv", 2)) { int k = atoi(id + 2); if (k >= 1 && k <= PROF_MAX) return k; }
+  return 0;
+}
+void profiles_sync_nuvio(void) {
+  if (!acct_is_nuvio()) return;
+  int cnt = nv_profile_count();
+  if (cnt <= 0) return;
+  int cur = nv_profile_current();
+  if (cur <= 0) cur = 1;
+  const char *ask = "true";
+  cJSON *old = pl();
+  if (old) ask = pjs(old, "ask", "true");
+  cJSON *p = cJSON_CreateObject();
+  cJSON_AddStringToObject(p, "acct", pacct);
+  cJSON_AddNumberToObject(p, "ctr", (double)cnt);
+  char act[12];
+  if (cur == 1) snprintf(act, sizeof act, PROF_MAIN);
+  else snprintf(act, sizeof act, "nv%d", cur);
+  cJSON_AddStringToObject(p, "active", act);
+  cJSON_AddStringToObject(p, "ask", ask);
+  cJSON *list = cJSON_CreateArray();
+  int foundAct = 0;
+  for (int i = 0; i < cnt && i < PROF_MAX; i++) {
+    NvProfile np;
+    if (!nv_profile_get(i, &np)) continue;
+    Profile q;
+    memset(&q, 0, sizeof q);
+    if (np.index == 1) snprintf(q.id, sizeof q.id, PROF_MAIN);
+    else snprintf(q.id, sizeof q.id, "nv%d", np.index);
+    if (!strcmp(q.id, act)) foundAct = 1;
+    profiles_short(np.name[0] ? np.name : "Profile", q.name, sizeof q.name);
+    q.seed = (unsigned)(np.index > 0 ? np.index - 1 : i);
+    q.pal = (np.index > 0 ? (np.index - 1) * 3 : i * 3) % PROF_PALETTES;
+    if (np.pin) snprintf(q.pin, sizeof q.pin, "nuvio");
+    q.ord = i;
+    q.r = 1;
+    cJSON_AddItemToArray(list, rec_json(&q));
+  }
+  if (!foundAct && cJSON_GetArraySize(list) > 0) {
+    const cJSON *first = cJSON_GetArrayItem(list, 0);
+    cJSON_DeleteItemFromObjectCaseSensitive(p, "active");
+    cJSON_AddStringToObject(p, "active", pjs(first, "id", PROF_MAIN));
+  }
+  cJSON_AddItemToObject(p, "list", list);
+  store_root_set_node("profiles", p);
+  reread();
+  fprintf(stderr, "[profiles] synced %d Nuvio profile(s)\n", nlive);
+}
 int profiles_use(const char *id) {
   const Profile *p = profiles_get(id); if (!p || p->del || SWT.busy) return 0;
+  /* nuvio */
+  if (acct_is_nuvio()) {
+    int idx = nv_idx_of_id(id);
+    if (idx <= 0) return 0;
+    if (idx != nv_profile_current()) {
+      nv_profile_select(idx);
+      set_active(id);
+      store_flush();
+      run_hooks();
+      nv_sync_addons(NULL, NULL);
+      nv_sync_library(NULL, NULL);
+    } else if (strcmp(id, profiles_active())) {
+      set_active(id);
+      run_hooks();
+    }
+    fprintf(stderr, "[profiles] in use (nuvio): %s (slot %d)\n", id, idx);
+    return 1;
+  }
   if (!strcmp(id, profiles_active()) && (store_person_on() == !!strcmp(id, PROF_MAIN))) return 1;
   if (!strcmp(id, PROF_MAIN)) { use_main_now(); return 1; }
   store_flush(); SWT.busy = 1; SWT.ready = 0; snprintf(SWT.id, sizeof SWT.id, "%s", id);
@@ -176,6 +247,12 @@ void profiles_account_enter(const char *a) {
         list_begin(); if (!rec(id) && npr < 15) { Profile q; memset(&q, 0, sizeof q); snprintf(q.id, sizeof q.id, "%s", id); snprintf(q.name, sizeof q.name, "%d", npr + 1); q.seed = (unsigned)npr * 7919u; q.pal = npr % 12; q.ord = npr; stamp(&q); pr[npr++] = q; save(); } }
       if (d) closedir(d); } }
   reread();
+  /* nuvio */
+  if (acct_is_nuvio()) {
+    store_person_attach(NULL, NULL);
+    if (nv_profile_count() > 0) profiles_sync_nuvio();
+    return;
+  }
   /* every account has its profiles: one made for it the first time (an existing user: their main, named from the account) */
   if (!pl() && pacct[0]) { list_begin(); fprintf(stderr, "[profiles] the account's first profile made\n"); }
   /* the person last in use, back (read now: a cold start, the splash covers it) */

@@ -14,6 +14,10 @@
 #include "core/json.h"
 #include "core/i18n.h"
 #include "core/addons.h"
+/* nuvio */
+#include "core/nuvio.h"
+#include "core/nuvio_glue.h"
+#include "core/nuvio_home.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +59,7 @@ static void replace_in(char *s, size_t cap, const char *from, const char *to) {
 /* ---- account ------------------------------------------------------------------------------ */
 int sb_init(void) { return 1; }
 const char *sb_auth_key(void) { return store_get("authKey", NULL); }
-int sb_signed_in(void) { return sb_auth_key() != NULL; }
+int sb_signed_in(void) { return acct_is_nuvio() ? (nv_signed_in() && nv_profile_current() > 0) : sb_auth_key() != NULL; }
 /* the account's session ended elsewhere (a sign-out on the phone that signed this TV in, or any logout of the same
    key): Stremio's API answers {"error":{"code":1,"message":"Session does not exist"}}. Taken as signed out: the dead
    key goes, everything kept on this device stays (library, profiles, Trakt), and the app opens the sign-in with a word
@@ -66,9 +70,9 @@ int sb_session_check(const cJSON *j) { const cJSON *e = js_obj(j, "error"); if (
   int code = (int)js_num(e, "code", 0); const char *m = js_str(e, "message", ""); if (code != 1 && !strstr(m, "Session does not exist")) return 0;
   if (sb_signed_in()) { fprintf(stderr, "[account] the session no longer exists (ended elsewhere): signed out here, this TV's data kept\n"); store_remove("authKey"); store_flush(); sessGone = 1; }
   return 1; }
-int sb_session_gone_take(void) { int g = sessGone; sessGone = 0; return g; }
-const char *sb_user_email(void) { return js_str(store_node("user"), "email", ""); }
-const char *sb_user_id(void) { return js_str(store_node("user"), "_id", ""); }
+int sb_session_gone_take(void) { int g = sessGone; sessGone = 0; if (acct_is_nuvio() && nv_session_lost()) g = 1; return g; }
+const char *sb_user_email(void) { return acct_is_nuvio() ? nv_email() : js_str(store_node("user"), "email", ""); }
+const char *sb_user_id(void) { return acct_is_nuvio() ? nv_user_key() : js_str(store_node("user"), "_id", ""); }
 typedef struct { SbCb cb; void *ud; } CbBox;
 static void on_login(int st, const unsigned char *b, size_t n, void *ud) {
   CbBox *x = ud; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *r = js_obj(j, "result");
@@ -96,11 +100,15 @@ void sb_finish_login(const char *ak, SbCb cb, void *ud) {
   net_post_json(STREMIO_API "/api/getUser", body, on_user, x); free(body);
 }
 void sb_logout(void) {
+  /* nuvio */
+  if (acct_is_nuvio()) { nv_logout(); sb_forget_local(); return; }
   const char *ak = sb_auth_key();
   if (ak) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o); net_post_json(STREMIO_API "/api/logout", body, NULL, NULL); free(body); }
   sb_forget_local();
 }
 static unsigned adGen; static int adGenOk; /* (see addon_gen) */
+cJSON *sb_addons_account(void) { cJSON *a = store_root_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
+void sb_account_moved(void) { adGenOk = 0; }
 void sb_forget_local(void) { profiles_account_leave(); /* (this account's profiles parked under its id, main in use: what follows is main's and the account's) */ if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); traktrows_forget(); store_remove("notifs"); /* (another account's new episodes and Trakt rows never show to the next one) */ /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; }
 /* addons */
 cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
@@ -140,6 +148,8 @@ static void on_addons(int st, const unsigned char *b, size_t n, void *ud) {
   net_json_free(j); if (x->cb) x->cb(changed, x->ud); free(x);
 }
 void sb_sync_addons(void (*cb)(int, void *), void *ud) {
+  /* nuvio */
+  if (acct_is_nuvio()) { nv_sync_addons(cb, ud); adGenOk = 0; return; }
   const char *ak = sb_auth_key(); if (!ak) { if (cb) cb(-2, ud); return; }
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddBoolToObject(o, "update", 1); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o);
   ChBox *x = malloc(sizeof *x); x->cb = cb; x->ud = ud; net_post_json(STREMIO_API "/api/addonCollectionGet", body, on_addons, x); free(body);
@@ -171,9 +181,55 @@ static int board_defs(CatalogDef *out, int max, int from) {
     ai++; }
   return n;
 }
-/* Home: every installed catalog, in the addons' order (it showed the first 8 and dropped the rest) */
+/* Home: every installed catalog, in the addons' order (or Nuvio's nvHomeCats order when signed into Nuvio) */
+static int nv_home_defs(CatalogDef *out, int max, const cJSON *items) {
+  cJSON *a = sb_addons(); if (!a || max <= 0) return 0;
+  CatRef *refs = calloc((size_t)max, sizeof *refs); if (!refs) return 0;
+  int nb = 0, ai = 0, seen = 0; const cJSON *ad;
+  cJSON_ArrayForEach(ad, a) {
+    if (!sb_addon_on(ad)) { ai++; continue; }
+    const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat;
+    int ci = 0;
+    if (cats) cJSON_ArrayForEach(cat, cats) {
+      const char *ctype = js_str(cat, "type", NULL), *cid = js_str(cat, "id", NULL); char ex[200];
+      if (ctype && cid && *ctype && *cid && addon_cat_default_extra(cat, ex, sizeof ex) == 0) {
+        CatRef ref = { ad, cat, ai, ci, seen++, 0, 0, NULL };
+        if (nv_home_ref(items, &ref)) {
+          int pos = nb;
+          while (pos > 0 && nv_home_cmp(&ref, &refs[pos - 1]) < 0) pos--;
+          if (pos < max) {
+            if (nb < max) nb++;
+            for (int k = nb - 1; k > pos; k--) refs[k] = refs[k - 1];
+            refs[pos] = ref;
+          }
+        }
+      }
+      ci++;
+    }
+    ai++;
+  }
+  for (int i = 0; i < nb; i++) {
+    CatRef *r = &refs[i]; char base[SB_ADDON_BASE], aq[SB_ADDON_Q], ex[200], title[96], key[48], path[SB_ADDON_REQ], te[96], ie[300];
+    addon_base(r->ad, base, sizeof base); addon_query(r->ad, aq, sizeof aq);
+    const char *ctype = js_str(r->cat, "type", ""), *cid = js_str(r->cat, "id", ""), *nm = r->title && *r->title ? r->title : js_str(r->cat, "name", "");
+    addon_cat_default_extra(r->cat, ex, sizeof ex);
+    if (r->title && *r->title) copy_str(title, sizeof title, r->title);
+    else snprintf(title, sizeof title, "%s%s%s", nm, *nm ? " · " : "", type_label(ctype));
+    const char *aid = js_str(js_obj(r->ad, "manifest"), "id", NULL);
+    unsigned long long h = 1469598103934665603ull; const char *parts[3] = { aid ? aid : base, ctype, cid };
+    for (int q = 0; q < 3; q++) { for (const char *c = parts[q]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull; h = (h ^ 0x1f) * 1099511628211ull; }
+    snprintf(key, sizeof key, "h%016llx", h);
+    addon_urlenc(ctype, te, sizeof te); addon_urlenc(cid, ie, sizeof ie); snprintf(path, sizeof path, "%s/catalog/%s/%s", base, te, ie);
+    def_set(&out[i], title, ctype, path, ex, addon_cat_extra(r->cat, "skip", NULL, NULL, NULL), key); def_q(&out[i], aq);
+    snprintf(out[i].okey, sizeof out[i].okey, "a%d_%d", r->ai, r->ci);
+  }
+  free(refs);
+  return nb;
+}
 int sb_home_defs(CatalogDef *out, int max) {
-  int n = board_defs(out, max, 0);
+  /* nuvio */
+  const cJSON *nvItems = acct_is_nuvio() ? store_node("nvHomeCats") : NULL;
+  int n = (cJSON_IsArray(nvItems) && cJSON_GetArraySize(nvItems)) ? nv_home_defs(out, max, nvItems) : board_defs(out, max, 0);
   if (!n) {
     const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" }, { "Popular · Series", "series", CINEMETA "/catalog/series/top", "cin_s_top" },
       { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "cin_m_ir" }, { "Top Rated · Series", "series", CINEMETA "/catalog/series/imdbRating", "cin_s_ir" } };
@@ -593,6 +649,8 @@ void sb_meta(const char *type, const char *id, void (*cb)(cJSON *, void *), void
 
 /* ---- library ------------------------------------------------------------------------------- */
 static cJSON *lib_arr(void) { cJSON *l = store_node("lib"); if (!cJSON_IsObject(l)) { l = cJSON_CreateObject(); store_set_node("lib", l); } return l; } /* the library of the person in use (an extra profile's: their own file) */
+cJSON *lib_all(void) { return lib_arr(); }
+void lib_commit(void) { libVer++; store_set_node("lib", store_node("lib")); }
 /* the account's real library (main's), whoever is in use: what the sync pulls into and pushes from, never a person's file */
 static cJSON *root_lib(void) { cJSON *l = store_root_node("lib"); if (!cJSON_IsObject(l)) { l = cJSON_CreateObject(); store_root_set_node("lib", l); } return l; }
 cJSON *lib_get(const char *id) { return cJSON_GetObjectItemCaseSensitive(lib_arr(), id); }
@@ -608,7 +666,11 @@ static void push_raw(cJSON *it) { /* to the account's library (callers say it is
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddStringToObject(o, "collection", "libraryItem"); cJSON *ch = cJSON_CreateArray(); cJSON_AddItemToArray(ch, cJSON_Duplicate(it, 1)); cJSON_AddItemToObject(o, "changes", ch);
   char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o); net_post_json(STREMIO_API "/api/datastorePut", body, NULL, NULL); free(body);
 }
-static void push_item(cJSON *it) { if (store_person_on()) { profcarry_lib_changed(it); return; } /* an extra profile's library is its own: nothing of it reaches the account's (profiles rule 2) */ push_raw(it); }
+static void push_item(cJSON *it) {
+  /* nuvio */
+  if (acct_is_nuvio()) { nv_push_soon(); return; }
+  if (store_person_on()) { profcarry_lib_changed(it); return; } /* an extra profile's library is its own: nothing of it reaches the account's (profiles rule 2) */ push_raw(it);
+}
 /* an item of the real library (the root's lib, whoever is in use): kept and sent */
 static void root_save(cJSON *it) { char iso[40]; now_iso(iso, sizeof iso); cJSON_DeleteItemFromObjectCaseSensitive(it, "_mtime"); cJSON_AddStringToObject(it, "_mtime", iso); libVer++; push_raw(it); }
 int sb_hidden_id(const char *id) { extern int profcarry_ours(const char *id); return id && profcarry_ours(id); } /* the app's own hidden entries in the account's library (profiles, part 6): never a title in any list */
@@ -975,7 +1037,7 @@ static int lib_migrate_legacy(void) {
     cJSON_DeleteItemFromObjectCaseSensitive(s, "watchedEpisodes"); root_save(it); ch = 1; }
   return ch;
 }
-unsigned sb_lib_sync_age(void) { return libSyncT ? SDL_GetTicks() - libSyncT : 0xffffffffu; }
+unsigned sb_lib_sync_age(void) { return acct_is_nuvio() ? nv_lib_sync_age() : (libSyncT ? SDL_GetTicks() - libSyncT : 0xffffffffu); }
 
 /* two-way sync with the account, newest _mtime wins */
 typedef struct { void (*cb)(int, void *); void *ud; int changed; char (*ids)[SB_ID]; int nwant, at; } PullReq; /* ids: every title the account has newer, newest first */
@@ -1020,6 +1082,8 @@ static void on_pull_meta(int st, const unsigned char *b, size_t n, void *ud) {
   net_json_free(j); pull_next(r);
 }
 void sb_pull_library(void (*cb)(int, void *), void *ud) {
+  /* nuvio */
+  if (acct_is_nuvio()) { nv_sync_library(cb, ud); return; }
   const char *ak = sb_auth_key(); if (!ak || libSyncing) { if (cb) cb(0, ud); return; }
   libSyncing = 1; libSyncT = SDL_GetTicks();
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddStringToObject(o, "collection", "libraryItem"); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o);

@@ -13,7 +13,7 @@
 #define SB_PROFILES_H
 #include "cJSON.h"
 
-#define PROF_MAX 5          /* profiles on an account, main included */
+#define PROF_MAX 6          /* profiles on an account, main included (Nuvio allows up to 6) */
 #define PROF_NAME_MAX 8     /* a name: 1 to 8 characters (it shows whole in the clock's glass and under every face) */
 #define PROF_PALETTES 20   /* a face's colours (ui/face.h FACE_PALETTES) */
 #define PROF_MAIN "main"    /* the main profile: always there, never deleted; its library IS the account's */
@@ -74,4 +74,6 @@ unsigned profiles_list_hash(void);   /* changes only when the list does */
 const char *profiles_device(void);   /* this device's id in revisions (first 8 of castId) */
 long long profiles_next_rev(void);   /* a new revision for a change made here */
 void   profiles_saw_rev(long long r);/* the counter never below a revision seen */
+/* nuvio */
+void   profiles_sync_nuvio(void);    /* project Nuvio's pulled profiles into Who's watching */
 #endif

@@ -32,6 +32,9 @@ int  tmdb_call_any(const char *path, char *url, size_t ucap, char *hdr, size_t h
 int  tmdb_call(const char *path, char *url, size_t ucap, char *hdr, size_t hcap); /* (a path such as "/collection/10?language=fr"): its URL and header; 0 with no key */
 int  tmdb_builtin(void);            /* this build carries the app's own key: nobody needs to add one */
 void tmdb_key_clear(void);            /* "Remove the TMDB key" */
+const char *tmdb_key_source(void);    /* nuvio: "phone", "nuvio", "builtin", or "" */
+int  tmdb_key_apply_nuvio(const char *raw); /* nuvio: 0=same/kept, 1=checking, 2=bad key */
+void tmdb_nuvio_drop(void);           /* nuvio: clear active Nuvio key on logout */
 /* changes whenever lookups start again (a key added or removed, another language): screens drop what they
    applied */
 unsigned tmdb_generation(void);

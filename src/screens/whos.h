@@ -4,6 +4,7 @@
    turns it off). */
 #ifndef SB_WHOS_H
 #define SB_WHOS_H
+#include "ui/face.h"
 void whos_init(void);                 /* once, after the store: what a switch starts again */
 void whos_tick(void);                 /* each frame: the page at a cold start (when the account has profiles and asks) */
 int  whos_start_done(void);          /* the start's own Who's watching settled (shown, or nothing to ask) */
@@ -22,4 +23,7 @@ void whos_remote_switch(const char *id, const char *phone); /* a paired phone sw
 void whos_open_on(const char *id);    /* the page with this face in focus (a cast that ended with nobody chosen) */
 void whos_cast_badge(const char *id); /* whose session the player's film is (a cast as someone else): shown a few seconds */
 void whos_player_badge(void);         /* drawn over the player, last */
+/* nuvio: shared profile rendering (Nuvio avatar/hex color or Stremio procedural face) */
+uint32_t whos_profile_color(const void *profile);
+void whos_draw_profile(const void *profile, float cx, float cy, float d, const FaceLife *l, float alpha);
 #endif

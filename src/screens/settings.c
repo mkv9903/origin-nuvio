@@ -36,6 +36,8 @@
 #include <string.h>
 #include <time.h>
 #include "core/hit.h"
+#include "core/nuvio.h"
+#include "core/nuvio_glue.h"
 #include "core/tmdb.h"
 #include "core/trakt.h"
 #include "screens/revpanel.h"
@@ -103,7 +105,7 @@ static int lookList, openLookList; /* Appearance as the plain list (else two row
 #define NCAT 12
 #define MAXROWS 48
 static Setting profS[PROF_MAX + 2]; /* Profiles: each one (its editor), Add, Ask at start (screens/whos.c) */
-static Setting lookAcc, lookB[4], playBase[17], playS[13], audS[6], lookS[10], langS[44], langOpt, keyS[4], traktS[6], addonS[40], acctS[1], supS[10];
+static Setting lookAcc, lookB[4], playBase[17], playS[13], audS[6], lookS[10], langS[44], langOpt, keyS[5], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat;
 static int cat_of(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; } /* a page by its rows (its place moves as pages come and go) */ /* (Keys leaves when this build carries every key) */
 
@@ -170,8 +172,14 @@ static int lang_opts(void) {
 }
 static int keys_opts(void) {
   int n = 0; tmdbOn = tmdb_has_key(); traktOn = trakt_has_key();
-  if (!tmdb_builtin()) set_act(&keyS[n++], "__tmdb", "Titles and descriptions", tmdbOn ? "In the app\xe2\x80\x99s language, from TMDB. OK to change the key" : "Only in English. OK to add a TMDB key from your phone");
-  if (tmdbOn && !tmdb_builtin()) set_act(&keyS[n++], "__tmdbOff", "Remove the TMDB key", "Titles and descriptions go back to English");
+  const char *src = tmdb_key_source(); /* nuvio: show source & allow overriding built-in key from phone or Nuvio */
+  const char *tsub = !strcmp(src, "phone") ? "Using your own TMDB key. OK to change from your phone"
+                   : !strcmp(src, "nuvio") ? "Using your Nuvio account\xe2\x80\x99s TMDB key. OK to change from your phone"
+                   : !strcmp(src, "builtin") ? "Using the built-in TMDB key. OK to add your own from your phone"
+                   : "Only in English. OK to add a TMDB key from your phone";
+  set_act(&keyS[n++], "__tmdb", "Titles and descriptions", tsub);
+  if (acct_is_nuvio() && nv_has_tmdb_key() && strcmp(src, "nuvio")) set_act(&keyS[n++], "__tmdbNv", "Use Nuvio\xe2\x80\x99s TMDB key", "Switches to the TMDB key saved in your Nuvio account");
+  if (!strcmp(src, "phone") || !strcmp(src, "nuvio")) set_act(&keyS[n++], "__tmdbOff", "Remove the TMDB key", tmdb_builtin() ? "Falls back to the built-in TMDB key" : "Titles and descriptions go back to English");
   if (!trakt_builtin()) set_act(&keyS[n++], "__trakt", "Ratings and reviews", traktOn ? "The rating, its spread and people\xe2\x80\x99s comments, from Trakt. OK to change the id" : "OK to add a Trakt client id from your phone");
   if (traktOn && !trakt_builtin()) set_act(&keyS[n++], "__traktOff", "Remove the Trakt id", "Ratings and comments from the other sources alone");
   return n;
@@ -205,7 +213,7 @@ static void trakt_code_ready(int ok, void *ud) {
   qrcard_show(&o);
 }
 static void relang(void) { for (int i = 0; i < ncat; i++) if (cats[i].opts == langS) { cats[i].n = lang_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } for (int i = 0; i < ncat; i++) if (cats[i].opts == keyS) { cats[i].n = keys_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; }
-static void on_tmdb_card(int on, void *ud) { (void)ud; if (on == tmdbOn) return; relang(); if (on) toast(T("Titles and descriptions in your language"), 2000, NULL); }
+static void on_tmdb_card(int on, void *ud) { (void)ud; int was = tmdbOn; relang(); if (on && !was) toast(T("Titles and descriptions in your language"), 2000, NULL); else if (on && !strcmp(tmdb_key_source(), "phone")) toast(T("Using your own TMDB key"), 2000, NULL); }
 static void on_trakt_card(int on, void *ud) { (void)ud; if (on == traktOn) return; relang(); if (on) toast(T("Ratings and comments now come from Trakt too"), 2000, NULL); }
 /* About: the update rows (as the update stands now) and Share logs */
 static void discord_card(void);
@@ -377,7 +385,7 @@ static void on_sync_addons(int changed, void *ud) { (void)ud; /* what happened, 
   else toast(T("Addons updated"), 2200, NULL); /* the same addons, their order or settings changed */
   if (changed > 0) board_invalidate(); int ac = cat_of(addonS); if (ac >= 0) { cats[ac].n = addon_opts(); if (S.cat == ac && S.idx >= cats[ac].n) S.idx = cats[ac].n - 1; } S.dirty = 1; }
 static void on_sync_lib(int changed, void *ud) { (void)ud; if (changed) board_invalidate(); }
-static void sync_now(void) { toast(T("Syncing…"), 1500, NULL); sb_pull_library(on_sync_lib, NULL); sb_sync_addons(on_sync_addons, NULL); }
+static void sync_now(void) { toast(T("Syncing…"), 1500, NULL); if (acct_is_nuvio()) nv_addons_force_next(); /* nuvio */ sb_pull_library(on_sync_lib, NULL); sb_sync_addons(on_sync_addons, NULL); }
 /* the best stream: switched on only once the line is measured (once, kept); the row says why meanwhile */
 static int ab_busy(const Setting *o) { return !strcmp(o->k, "autoBest") && best_speed_busy(); }
 static void on_speed(int ok, double mbps, void *ud) { (void)mbps; (void)ud;
@@ -452,7 +460,7 @@ static float right_w(const Setting *o, int focused) { /* what sits right of the 
 #define DS_PX 26     /* a setting's description: 26 px on 34 px lines, at most 3 lines */
 #define DS_LH 34.0f
 /* the words under a row: only About's rows and the best stream's (its connection measured) keep them */
-static int keep_ds(const Setting *o) { return (o >= supS && o < supS + sizeof supS / sizeof *supS) || !strcmp(o->k, "autoBest") || !strcmp(o->k, "__tserver") || !strcmp(o->k, "__homeEdit") || !strcmp(o->k, "__pstudio") || (!strncmp(o->k, "adOn_", 5) && !strcmp(store_get(o->k, "true"), "false")); } /* (Home Studio: its one line under it; an addon switched off: whose it is off for) */
+static int keep_ds(const Setting *o) { return (o >= supS && o < supS + sizeof supS / sizeof *supS) || (o >= keyS && o < keyS + sizeof keyS / sizeof *keyS) || !strcmp(o->k, "autoBest") || !strcmp(o->k, "__tserver") || !strcmp(o->k, "__homeEdit") || !strcmp(o->k, "__pstudio") || (!strncmp(o->k, "adOn_", 5) && !strcmp(store_get(o->k, "true"), "false")); } /* (nuvio: Keys shows active TMDB source; Home Studio: its one line under it; an addon switched off: whose it is off for) */
 static int ds_lines(const Setting *o) { if (!o->ds[0] || !keep_ds(o)) return 0; int n = text_wrap_count(o->raw ? o->ds : T(o->ds), CLW - 48 - right_w(o, 0), 3, DS_PX, 400, 0); return n < 1 ? 1 : n; }
 static unsigned hash_s(const char *s, unsigned h) { while (*s) h = h * 31 + (unsigned char)*s++; return h; }
 /* what a row draws beside its words, measured once: again when the layout is redone, its value or the language
@@ -594,7 +602,8 @@ static int key(int k) {
     if (op->info) return 1;
     if (op->action && !strncmp(op->k, "__lang:", 7)) { set_val(&langOpt, op->k + 7, 0); return 1; } /* a language: at once */
     if (op->action) { if (!strcmp(op->k, "__tmdb")) { qrcard_show_tmdb(on_tmdb_card, NULL); return 1; }
-      if (!strcmp(op->k, "__tmdbOff")) { tmdb_key_clear(); relang(); toast(T("Titles and descriptions in English"), 2000, NULL); return 1; }
+      if (!strcmp(op->k, "__tmdbOff")) { tmdb_key_clear(); relang(); toast(tmdb_builtin() ? T("Using the built-in TMDB key") : T("Titles and descriptions in English"), 2200, NULL); return 1; }
+      if (!strcmp(op->k, "__tmdbNv")) { nv_use_tmdb_key(); relang(); toast(T("Checking your Nuvio account\xe2\x80\x99s TMDB key…"), 2200, NULL); return 1; } /* nuvio */
       if (!strcmp(op->k, "__trakt")) { qrcard_show_trakt(on_trakt_card, NULL); return 1; }
       if (!strcmp(op->k, "__traktOff")) { trakt_key_clear(); relang(); toast(T("The Trakt id is gone"), 2000, NULL); return 1; }
       if (!strcmp(op->k, "__keys")) { settings_open_keys(); return 1; }
@@ -622,6 +631,7 @@ static void tick(float dt) {
   { static unsigned ph; static char pa[12]; if (profiles_list_hash() != ph || strcmp(pa, profiles_active())) { ph = profiles_list_hash(); snprintf(pa, sizeof pa, "%s", profiles_active()); set_count(profS, prof_opts()); S.dirty = 1; } } /* a profile made, renamed or gone */
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
+  { static char lastTmdbSrc[16]; const char *ts = tmdb_key_source(); if (strcmp(lastTmdbSrc, ts)) { snprintf(lastTmdbSrc, sizeof lastTmdbSrc, "%s", ts); relang(); } } /* nuvio: async Nuvio TMDB key check landed */
   { int fr = (S.zone == 1 || S.zone == 2) && S.cat == S.shown && S.idx < cats[S.shown].n && S.idx < MAXROWS && pv_kind(&cats[S.shown].opts[S.idx]) ? S.idx : -1; if (fr != pvFocusRow) { pvFocusRow = fr; pvFocusAt = app_now(); if (fr >= 0) pvKindFocusAt[pv_kind(&cats[S.shown].opts[fr])] = pvFocusAt; } } /* (a preview row focused: its scene plays from here) */
   if (S.dirty) layout();
   nudge_tick(&S.nudge, dt); tween_tick(&S.catsY, dt); tween_tick(&S.optsY, dt); tween_tick(&S.pickY, dt); tween_tick(&S.pkA, dt); tween_tick(&S.pkX, dt); tween_tick(&S.loA, dt);
@@ -763,12 +773,19 @@ static void month_year(const char *iso, char *out, size_t cap) { static const ch
 static void thousands(long v, char *out, size_t cap) { char b[32]; snprintf(b, sizeof b, "%ld", v); int n = (int)strlen(b), k = 0; size_t o = 0; for (int i = 0; i < n && o + 2 < cap; i++) { out[o++] = b[i]; k = n - 1 - i; if (k && k % 3 == 0) out[o++] = ','; } out[o] = 0; }
 static void preview_acct(float x, float y, float w) {
   int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, ar = rtl ? ALIGN_LEFT : ALIGN_RIGHT; float pad = 8;
-  const char *em = sb_user_email(); cJSON *u = store_node("user");
+  int nv = acct_is_nuvio(); /* nuvio */
+  const char *em = sb_user_email(); cJSON *u = nv ? NULL : store_node("user");
+  const Profile *ap = nv ? profiles_get(profiles_active()) : NULL;
   /* the person */
   float R = 60, ax = rtl ? x + w - pad - 2 * R : x + pad, ay = y + 14, cx = ax + R, cy = ay + R;
-  gfx_shadow(ax, ay + 10, 2 * R, 2 * R, R, 36, BLACK_A(110)); gfx_rrect_v(ax, ay, 2 * R, 2 * R, R, ACC2 | 0xff000000u, ACC | 0xff000000u); /* (one clean disc: the accent, lighter at the top; no rings round it) */
-  char ini[8] = "?"; if (em && *em) { ini[0] = (char)toupper((unsigned char)em[0]); ini[1] = 0; }
-  text_draw(ini, cx, cy - text_line_height(58) / 2.0f, 58, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
+  gfx_shadow(ax, ay + 10, 2 * R, 2 * R, R, 36, BLACK_A(110));
+  if (nv && ap) {
+    whos_draw_profile(ap, cx, cy, 2 * R, NULL, 1);
+  } else {
+    gfx_rrect_v(ax, ay, 2 * R, 2 * R, R, ACC2 | 0xff000000u, ACC | 0xff000000u); /* (one clean disc: the accent, lighter at the top; no rings round it) */
+    char ini[8] = "?"; if (em && *em) { ini[0] = (char)toupper((unsigned char)em[0]); ini[1] = 0; }
+    text_draw(ini, cx, cy - text_line_height(58) / 2.0f, 58, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
+  }
   char libn[16], adn[16]; { int n = 0; const cJSON *it; cJSON *l = store_node("lib"); if (cJSON_IsObject(l)) cJSON_ArrayForEach(it, l) if (!cJSON_IsTrue(cJSON_GetObjectItem(it, "removed")) && !cJSON_IsTrue(cJSON_GetObjectItem(it, "temp"))) n++; thousands(n, libn, sizeof libn); }
   { cJSON *a = sb_addons(); snprintf(adn, sizeof adn, "%d", a ? cJSON_GetArraySize(a) : 0); }
   /* the two figures on the far side, then the words in what is left */
@@ -777,15 +794,20 @@ static void preview_acct(float x, float y, float w) {
   figure(adn, T("Addons"), f1x, fy, ar, 46); figure(libn, T("Library"), f0x, fy, ar, 46);
   { float lx = rtl ? f1x + fw1 + gap / 2 : f1x - fw1 - gap / 2; gfx_rect(lx, fy + 8, 1, text_line_height(46) + 6, WHITE_A(30)); }
   float tx = rtl ? ax - 28 : ax + 2 * R + 28, tw = w - pad * 2 - 2 * R - 28 - fw0 - fw1 - gap - 40;
-  char prem[96] = ""; { const char *pe = js_str(u, "premium_expire", NULL); if (pe && strncmp(pe, "000", 3)) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(pe, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; if (timegm(&tm) > time(NULL)) { char d[64]; snprintf(d, sizeof d, "%d/%d/%d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900); snprintf(prem, sizeof prem, "%s", T1("Premium until {d}", "d", d)); } } } }
+  char prem[96] = ""; if (!nv) { const char *pe = js_str(u, "premium_expire", NULL); if (pe && strncmp(pe, "000", 3)) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(pe, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; if (timegm(&tm) > time(NULL)) { char d[64]; snprintf(d, sizeof d, "%d/%d/%d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900); snprintf(prem, sizeof prem, "%s", T1("Premium until {d}", "d", d)); } } } }
   float lh = text_line_height(36), bh = 36, ty = cy - (lh + 12 + bh) / 2;
   text_draw(em && *em ? em : T("Signed in"), tx, ty, 36, 800, WHITE_A(255), -0.6f, tw, al);
-  { const char *bl = prem[0] ? prem : T("Stremio account"), *bi = prem[0] ? "g_star" : "set_acct"; float is = 18, bw = 14 + is + 8 + text_width(bl, 19, 700, 0.3f) + 16, bx = rtl ? tx - bw : tx, by = ty + lh + 12;
+  { const char *bl = nv ? T("Nuvio account") : (prem[0] ? prem : T("Stremio account")), *bi = prem[0] ? "g_star" : "set_acct"; float is = 18, bw = 14 + is + 8 + text_width(bl, 19, 700, 0.3f) + 16, bx = rtl ? tx - bw : tx, by = ty + lh + 12;
     gfx_rrect(bx, by, bw, bh, bh / 2, prem[0] ? acc_a(0.32f) : WHITE_A(14)); gfx_ring(bx, by, bw, bh, bh / 2, 1, prem[0] ? acc_a(0.75f) : WHITE_A(30));
     uint32_t bc = prem[0] ? ACC3 : WHITE_A(215); float ix = rtl ? bx + bw - 14 - is : bx + 14; icon_draw(bi, ix, by + bh / 2 - is / 2, is, bc);
     text_draw(bl, rtl ? ix - 8 : ix + is + 8, by + bh / 2 - text_line_height(19) / 2.0f, 19, 700, bc, 0.3f, 0, al);
-    char since[64]; month_year(js_str(u, "dateRegistered", ""), since, sizeof since);
-    if (since[0]) { char sl[128]; snprintf(sl, sizeof sl, "%s %s", T("Member since"), since); float sx = rtl ? bx - 18 : bx + bw + 18; text_draw(sl, sx, by + bh / 2 - text_line_height(20) / 2.0f, 20, 600, WHITE_A(150), 0, tw - bw - 18, al); } }
+    if (nv) {
+      const char *pn = nv_profile_name();
+      if (pn && pn[0]) { char sl[128]; snprintf(sl, sizeof sl, "%s %s", T("Profile"), pn); float sx = rtl ? bx - 18 : bx + bw + 18; text_draw(sl, sx, by + bh / 2 - text_line_height(20) / 2.0f, 20, 600, WHITE_A(150), 0, tw - bw - 18, al); }
+    } else {
+      char since[64]; month_year(js_str(u, "dateRegistered", ""), since, sizeof since);
+      if (since[0]) { char sl[128]; snprintf(sl, sizeof sl, "%s %s", T("Member since"), since); float sx = rtl ? bx - 18 : bx + bw + 18; text_draw(sl, sx, by + bh / 2 - text_line_height(20) / 2.0f, 20, 600, WHITE_A(150), 0, tw - bw - 18, al); }
+    } }
 }
 /* Trakt's page, on top: what it is and does, in the page's own glass and the accent (Trakt's red only in its mark).
    Connected: the name, @user, VIP, what has been watched there, whether this TV tells it, since when; its switch and
@@ -1015,13 +1037,13 @@ static Tween pcK[PROF_MAX + 2];
 static void draw_pcard(const Setting *o, int i, float x, float y, float w, float h, int f, float nx, float ny) {
   float k = i < PROF_MAX + 2 ? (tween_to(&pcK[i], f ? 1 : 0, 0.22f, EASE_CSS_EASE), tween_tick(&pcK[i], app_dt()), pcK[i].v) : (float)f; x += nx; y += ny;
   const Profile *p = !strncmp(o->k, "__prof:", 7) ? profiles_get(o->k + 7) : NULL; float cx = x + w / 2, fd = 112, fy = y + 30 + fd / 2;
-  uint32_t g = p ? face_glow(p->seed, p->pal) | 0xff000000u : ACC | 0xff000000u;
+  uint32_t g = p ? whos_profile_color(p) : ACC | 0xff000000u;
   float s = 1 + 0.035f * k; gfx_scale_push(s, s, cx, y + h / 2);
   gfx_rrect(x, y, w, h, 26, col_mix(WHITE_A(12), WHITE_A(22), k));
   if (k > 0.01f) { gfx_opacity_push(k); gfx_rrect_v(x, y, w, h, 26, col_alpha(g, 0.42f), col_alpha(g, 0.14f)); gfx_ring(x, y, w, h, 26, 2, col_alpha(col_mix(g, 0xffffffffu, 0.35f), 0.9f)); gfx_opacity_pop(); }
   if (p) { int on = !strcmp(p->id, profiles_active());
     if (on) gfx_ring_out(cx - fd / 2 - 6, fy - fd / 2 - 6, fd + 12, fd + 12, fd / 2 + 6, 3, col_alpha(col_mix(g, 0xffffffffu, 0.25f), 0.95f)); /* (the one in use: a ring in its colour) */
-    gfx_shadow(cx - fd / 2, fy - fd / 2 + 10, fd, fd, fd / 2, 28, BLACK_A(70)); face_draw(p->seed, p->pal, cx, fy, fd, NULL, 1);
+    gfx_shadow(cx - fd / 2, fy - fd / 2 + 10, fd, fd, fd / 2, 28, BLACK_A(70)); whos_draw_profile(p, cx, fy, fd, NULL, 1);
     if (i < PROF_MAX + 2) { float ax = cx - fd / 2, ay = fy, bx = cx + fd / 2, by = fy; gfx_xform_point(&ax, &ay); gfx_xform_point(&bx, &by); float g = gfx_scale(); pcFx[i] = (ax + bx) / 2 / g; pcFy[i] = ay / g; pcFd[i] = fabsf(bx - ax) / g; }
     if (profiles_locked(p->id)) { float bx = cx + fd * 0.36f, by = fy + fd * 0.36f; gfx_circle(bx, by, 19, RGBA(30, 27, 40, 235)); icon_draw("pf_lock", bx - 12, by - 12, 24, WHITE_A(230)); } /* (locked: a small lock on the face's corner) */
     char nm[64]; profiles_short(o->lb, nm, sizeof nm); text_draw(nm, cx, y + 30 + fd + 22, 30, k > 0.5f ? 700 : 600, col_mix(WHITE_A(200), WHITE_A(255), k), 0, w - 28, ALIGN_CENTER); }

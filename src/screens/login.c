@@ -19,12 +19,18 @@
 #include <stdio.h>
 #include <string.h>
 #include "core/hit.h"
+/* nuvio */
+#include "core/nuvio.h"
+#include "core/nuvio_glue.h"
+#include "core/profiles.h"
 
 static struct {
-  int zone;                 /* 0 email, 1 password, 2 button */
+  int acct;                 /* 0 Stremio, 1 Nuvio */
+  int zone;                 /* -1 account switcher, 0 email, 1 password, 2 button */
   int editing;              /* OK on a field: typing goes in */
   char email[128], pass[128], err[256];
   char code[16], link[256], stat[128]; int qrOk, started, renewing; double pollAt, codeAt; unsigned pollReq;
+  int nvPolling; double nvPollInt;
   int revealed; double revealAt; Timer1 in;
   int done; Timer1 doneT; int left; double doneAt; int restarting; Timer1 restart;
   Nudge nudge; double t0;
@@ -53,16 +59,78 @@ static void on_create(int status, const unsigned char *body, size_t len, void *u
 }
 /* a code lasts a few minutes: a new one before it expires (4 min), or at once when the server says it is over; the
    shown one stays until the new one is here, so the code never blinks out */
-static void renew(const char *why) { if (L.renewing || L.done) return; L.renewing = 1; fprintf(stderr, "[login] a new sign-in code (%s)\n", why); net_get("https://link.stremio.com/api/create", on_create, NULL); }
-static void start_qr(void) { if (L.started) return; L.started = 1; L.stat[0] = 0; net_get("https://link.stremio.com/api/create", on_create, NULL); }
+static void start_qr(void);
+static void nv_on_qr_start(int ok, const char *err, void *ud) {
+  (void)ud; if (L.acct != 1 || L.done) return;
+  if (!ok) {
+    snprintf(L.stat, sizeof L.stat, "%s", err && *err ? err : T("QR unavailable — use email"));
+    L.qrOk = 0; L.renewing = 0; reveal(); return;
+  }
+  L.renewing = 0; L.codeAt = app_now();
+  snprintf(L.code, sizeof L.code, "%s", nv_qr_code());
+  snprintf(L.link, sizeof L.link, "%s", nv_qr_link());
+  L.nvPollInt = nv_qr_poll_s() > 0.5 ? nv_qr_poll_s() : 2.5;
+  L.stat[0] = 0; L.qrOk = L.link[0] != 0; L.pollAt = app_now() + L.nvPollInt; reveal();
+}
+static void nv_finish_enter(int ok, const char *err, void *ud);
+static void nv_on_qr_poll(int ok, const char *err, void *ud) {
+  (void)ud; L.nvPolling = 0; if (L.acct != 1 || L.done) return;
+  if (ok) { nv_finish_enter(1, NULL, NULL); return; }
+  if (err && !strcmp(err, "expired")) { renew("the code expired"); return; }
+  if (err && strcmp(err, "pending") && *err) snprintf(L.stat, sizeof L.stat, "%s", err);
+}
+static void renew(const char *why) {
+  if (L.renewing || L.done) return;
+  L.renewing = 1; fprintf(stderr, "[login] a new sign-in code (%s)\n", why);
+  if (L.acct == 1) { nv_qr_start(nv_on_qr_start, NULL); return; }
+  net_get("https://link.stremio.com/api/create", on_create, NULL);
+}
+static void start_qr(void) {
+  if (L.started) return;
+  L.started = 1; L.stat[0] = 0;
+  if (L.acct == 1) {
+    if (nv_no_keys()) { snprintf(L.stat, sizeof L.stat, "%s", T("No Nuvio keys in this build")); L.qrOk = 0; reveal(); return; }
+    nv_qr_start(nv_on_qr_start, NULL);
+    return;
+  }
+  net_get("https://link.stremio.com/api/create", on_create, NULL);
+}
+static void switch_acct(int acct) {
+  if (L.acct == acct || L.done) return;
+  if (L.pollReq) { net_cancel(L.pollReq); L.pollReq = 0; }
+  L.nvPolling = 0; L.renewing = 0; L.qrOk = 0; L.started = 0; L.code[0] = 0; L.link[0] = 0; L.stat[0] = 0; L.err[0] = 0;
+  L.acct = acct;
+  start_qr();
+}
 static void step(void) { if (--L.left <= 0 && !L.restarting) { L.restarting = 1; timer_start(&L.restart, 0.5f); } }
 static void on_user(int ok, const char *err, void *ud) { (void)ok; (void)err; (void)ud; step(); }
 static void on_addons(int changed, void *ud) { (void)changed; (void)ud; step(); }
 static void on_lib(int changed, void *ud) { (void)changed; (void)ud; step(); }
+static void nv_on_profiles(int ok, const char *err, void *ud) {
+  (void)ok; (void)err; (void)ud;
+  if (nv_profile_count() > 0 && !nv_profile_current()) {
+    NvProfile p;
+    if (nv_profile_get(0, &p)) nv_profile_select(p.index);
+  }
+  profiles_account_enter(sb_user_id());
+  store_flush();
+  step();
+  nv_sync_addons(on_addons, NULL);
+  nv_sync_library(on_lib, NULL);
+}
+static void nv_finish_enter(int ok, const char *err, void *ud) {
+  (void)ud;
+  if (!ok) { snprintf(L.err, sizeof L.err, "%s", err && *err ? err : T("Sign-in failed")); return; }
+  if (L.done) return;
+  store_root_set("acctKind", "nuvio");
+  store_flush();
+  L.done = 1; L.editing = 0; SDL_StopTextInput(); timer_start(&L.doneT, 0.6f); L.doneAt = app_now(); L.left = 3;
+  nv_pull_profiles(nv_on_profiles, NULL);
+}
 /* signed in: the two halves step back, a slim line runs while the account comes down (library, addons), then
    the start screen fades in over it and Home is revealed from there like at any start: complete, never in pieces */
 void login_finish(const char *ak) {
-  if (L.done) return; L.done = 1; L.editing = 0; SDL_StopTextInput(); timer_start(&L.doneT, 0.6f); L.doneAt = app_now(); L.left = 3;
+  if (L.done) return; store_root_remove("acctKind"); L.done = 1; L.editing = 0; SDL_StopTextInput(); timer_start(&L.doneT, 0.6f); L.doneAt = app_now(); L.left = 3;
   sb_finish_login(ak, on_user, NULL); sb_sync_addons(on_addons, NULL); sb_pull_library(on_lib, NULL);
 }
 static void on_login(int ok, const char *err, void *ud) { (void)ud;
@@ -71,9 +139,12 @@ static void on_login(int ok, const char *err, void *ud) { (void)ud;
 }
 static void do_email(void) {
   if (!L.email[0] || !L.pass[0]) { snprintf(L.err, sizeof L.err, "%s", T("Enter email and password")); return; }
-  L.err[0] = 0; toast(T("Signing in…"), 1500, NULL); sb_login(L.email, L.pass, on_login, NULL);
+  L.err[0] = 0; toast(T("Signing in…"), 1500, NULL);
+  if (L.acct == 1) { nv_login_email(L.email, L.pass, nv_finish_enter, NULL); return; }
+  sb_login(L.email, L.pass, on_login, NULL);
 }
 static void enter(const void *p) { (void)p;
+  L.acct = acct_is_nuvio() ? 1 : 0;
   L.zone = 0; L.editing = 0; L.t0 = app_now(); if (!L.revealed) L.revealAt = app_now() + 1.6; /* the halves wait for the QR code (1.6 s at most), then rise in together */
   start_qr();
 }
@@ -89,9 +160,17 @@ static int key(int k) {
     return 1;
   }
   if (k == K_BACK) { app_quit(); return 1; } /* nowhere to go back to: Back closes the app */
-  if ((k == K_DOWN && L.zone == 2) || (k == K_UP && L.zone == 0) || k == K_LEFT || k == K_RIGHT) { nudge_start(&L.nudge, k); return 1; }
+  if (L.zone == -1) {
+    if (k == K_LEFT) switch_acct(0);
+    else if (k == K_RIGHT) switch_acct(1);
+    else if (k == K_OK) switch_acct(L.acct ? 0 : 1);
+    else if (k == K_DOWN) L.zone = 0;
+    else if (k == K_UP) nudge_start(&L.nudge, k);
+    return 1;
+  }
+  if ((k == K_DOWN && L.zone == 2) || k == K_LEFT || k == K_RIGHT) { nudge_start(&L.nudge, k); return 1; }
   if (k == K_DOWN) L.zone = L.zone < 2 ? L.zone + 1 : 2;
-  else if (k == K_UP) L.zone = L.zone > 0 ? L.zone - 1 : 0;
+  else if (k == K_UP) L.zone = L.zone > 0 ? L.zone - 1 : -1;
   else if (k == K_OK) { if (L.zone < 2) { L.editing = 1; if (plat_text_input()) SDL_StartTextInput(); else osk_open(&L.osk); } else do_email(); }
   return 1;
 }
@@ -100,7 +179,14 @@ static void tick(float dt) {
   timer_tick(&L.in, dt); nudge_tick(&L.nudge, dt); osk_tick(&L.osk, dt);
   if (!L.revealed && app_now() >= L.revealAt) reveal();
   if (L.qrOk && !L.done && !L.renewing && app_now() - L.codeAt > 240) renew("4 minutes old");
-  if (L.qrOk && !L.done && !L.pollReq && app_now() >= L.pollAt) { char u[320]; snprintf(u, sizeof u, "https://link.stremio.com/api/read?code=%s", L.code); L.pollReq = net_get(u, on_read, NULL); L.pollAt = app_now() + 2.5; }
+  if (L.qrOk && !L.done && app_now() >= L.pollAt) {
+    if (L.acct == 1) {
+      if (!L.nvPolling) { L.nvPolling = 1; L.pollAt = app_now() + (L.nvPollInt > 0.5 ? L.nvPollInt : 2.5); nv_qr_poll(nv_on_qr_poll, NULL); }
+    } else if (!L.pollReq) {
+      char u[320]; snprintf(u, sizeof u, "https://link.stremio.com/api/read?code=%s", L.code);
+      L.pollReq = net_get(u, on_read, NULL); L.pollAt = app_now() + 2.5;
+    }
+  }
   if (L.done) { timer_tick(&L.doneT, dt);
     if (!L.restarting && app_now() - L.doneAt > 9) { L.restarting = 1; timer_start(&L.restart, 0.5f); } /* a slow network never keeps it here */
     if (L.restarting && timer_tick(&L.restart, dt) >= 1 && !L.restart.on) { /* the app restarts behind the start screen */
@@ -138,9 +224,21 @@ void login_backdrop_draw(void) {
   if (t) { float u0, v0, u1, v1; img_cover_uv(asp, SB_W / SB_H, 0, &u0, &v0, &u1, &v1); gfx_image(t, 0, 0, SB_W, SB_H, 0, WHITE_A(255), u0, v0, u1, v1); }
   login_glows_draw();
 }
+static void acct_hit(int a, int b) { (void)b; L.zone = -1; switch_acct(a); }
 static void draw(void) {
   login_glows_draw();
   int rtl = app_rtl();
+  /* account switcher pill above the login box (Stremio | Nuvio) */
+  { float sw = 340, sh = 58, sx = SB_W / 2 - sw / 2, sy = 76;
+    lpill(sx, sy, sw, sh, sh / 2, L.zone == -1, 1);
+    for (int i = 0; i < 2; i++) {
+      float tx = sx + 6 + i * ((sw - 12) / 2), tw = (sw - 12) / 2;
+      int on = L.acct == i;
+      if (on) gfx_rrect(tx, sy + 6, tw, sh - 12, (sh - 12) / 2, L.zone == -1 ? WHITE_A(72) : WHITE_A(44));
+      hit_add(tx, sy, tw, sh, NULL, acct_hit, i, 0);
+      text_draw(i ? "Nuvio" : "Stremio", tx + tw / 2, sy + 14, 26, on ? 700 : 500, WHITE_A(on ? 255 : 185), 0, tw - 12, ALIGN_CENTER);
+    }
+  }
   /* the box: QR half | divider | form half, centred */
   float h2 = text_line_height(40), qrH = h2 + 10 + text_line_height(24) + 26 + 300 + 20 + text_line_height(46) + (L.stat[0] ? 14 + text_line_height(24) : 0);
   float lin = 18 * 2 + text_line_height(28), fH = h2 + 22 + lin + 16 + lin + 16 + 10 + (16 * 2 + text_line_height(29)) + 16 + 28;

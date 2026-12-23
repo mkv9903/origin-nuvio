@@ -45,14 +45,16 @@ esac
 OPT="-O2 -fno-strict-aliasing -ffunction-sections -fdata-sections"
 if [ -n "${SB_FP:-}" ]; then OPT="$OPT -fno-omit-frame-pointer -marm"; fi  # SB_FP=1: frame pointers for the profiler
 if [ -n "${SB_ASAN:-}" ]; then OPT="-O1 -g -fsanitize=address -fno-omit-frame-pointer"; B="$B-asan"; mkdir -p "$B/tp" "$B/obj"; fi  # SB_ASAN=1 tools/build.sh mac: a sanitizer build in build/mac-asan
-APPID="${APPID:-tv.stremioorigin.app}"
+APPID="${APPID:-io.github.mkv9903.originnuvio}"
 CFLAGS="$OPT -std=c11 -D_GNU_SOURCE -DSB_APP_ID=\"$APPID\" -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers $TFLAGS -I$ROOT/src -I$TP/freetype/include -I$TP/harfbuzz/src -I$TP/fribidi/lib -I$TP/config/fribidi -I$TP/cjson -I$TP/stb -I$TP/qrcodegen -I$TP/webp -I$TP/crypto -I$TP/libass"
 
 # ---- built-in keys ------------------------------------------------------------------------
 # The app's own keys (Trakt, TMDB) come from a private file outside the repo, KEYS=$ORIGIN_BUILD/keys.env
 # by default (TRAKT_CLIENT_ID=..., TMDB_API_KEY=...; Trakt's app signs in with PKCE: no secret). They go into build/<target>/sbkeys.h, scrambled so they are
 # not plain text in the binary. Without the file the build still works: each then needs a user's own key.
-KEYS="${KEYS:-$ORIGIN_BUILD/keys.env}"
+KEYS_DEFAULT="$ORIGIN_BUILD/keys.env"
+if [ ! -f "$KEYS_DEFAULT" ] && [ -f "$ROOT/local.properties" ]; then KEYS_DEFAULT="$ROOT/local.properties"; fi
+KEYS="${KEYS:-$KEYS_DEFAULT}"
 python3 - "$KEYS" "$B/sbkeys.h" "$TARGET" <<'PY'
 import os, sys, hashlib
 src, out = sys.argv[1], sys.argv[2]; kv = {}
@@ -63,14 +65,15 @@ if os.path.isfile(src):
 def arr(name):
     v = kv.get(name, '').encode(); pad = hashlib.sha256(b'sb:' + name.encode()).digest()
     return 'static const unsigned char SBK_%s[] = { %s0 }, SBK_%s_PAD[32] = { %s };\n#define SBK_%s_LEN %d\n' % (name, ''.join('%d,' % (c ^ pad[i % 32]) for i, c in enumerate(v)), name, ','.join(str(x) for x in pad), name, len(v))
-body = '/* made by tools/build.sh from the private keys file: never commit */\n' + arr('TRAKT_CLIENT_ID') + arr('TMDB_API_KEY')
+key_names = ('TRAKT_CLIENT_ID', 'TMDB_API_KEY', 'NUVIO_SUPABASE_URL', 'NUVIO_SUPABASE_FALLBACK_URL', 'NUVIO_SUPABASE_ANON_KEY', 'DEVICE_LOGIN_WEB_BASE_URL')
+body = '/* made by tools/build.sh from the private keys file: never commit */\n' + ''.join(arr(n) for n in key_names)
 # the crash relay's address (tools/crashrelay): CRASH_URL in the keys file, or $SB_CRASH_URL; the TV's builds only
 crash = os.environ.get('SB_CRASH_URL') or (kv.get('CRASH_URL', '') if sys.argv[3] == 'webos' else '') # (another target only when asked for: a test)
 if crash and not ((crash.startswith('https://') or crash.startswith('http://127.0.0.1:')) and all(c.isalnum() or c in ':/.-_' for c in crash)): crash = ''
 body += '#define SB_CRASH_URL "%s"\n' % crash
 body += '#define SB_RELEASE %d\n' % (1 if os.environ.get('SB_RELEASE') else 0) # (tools/release.sh: a build for people; development switches off)
 if not os.path.isfile(out) or open(out).read() != body: open(out, 'w').write(body)
-print('== keys built in: %s' % (', '.join(n for n in ('TRAKT_CLIENT_ID', 'TMDB_API_KEY') if kv.get(n)) or 'none (%s)' % src))
+print('== keys built in: %s' % (', '.join(n for n in key_names if kv.get(n)) or 'none (%s)' % src))
 print('== crash reports: %s' % ('to ' + crash if crash else 'off (no CRASH_URL)'))
 # the account entries' secret (SBX_G1, SBX_G2...: one per generation): never whole in the binary. A table of 256
 # bytes that look random, and per generation two index rows and a correction row: byte i of the secret is

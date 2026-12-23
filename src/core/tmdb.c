@@ -61,7 +61,7 @@ static Loc *loc_from_json(const cJSON *v) {
 
 /* ---- the key ------------------------------------------------------------------------------------- */
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-static char key[420], builtin[420], keyPath[1200], locDir[1200], apiBase[256];
+static char key[420], builtin[420], keyPath[1200], locDir[1200], apiBase[256], keySrc[16], nvChecking[420]; /* nuvio */
 static char phoneKey[420]; static unsigned phoneKeyGen, seenKeyGen;  /* a key saved from the phone (server thread) */
 static int key_ok(const char *k) { size_t n = strlen(k); if (n < 20 || n > 400) return 0; for (const char *p = k; *p; p++) if (!isalnum((unsigned char)*p) && *p != '.' && *p != '_' && *p != '-') return 0; return 1; }
 static void strip_ws(const char *in, char *out, size_t cap) { size_t o = 0; for (; *in && o + 1 < cap; in++) if (!isspace((unsigned char)*in)) out[o++] = *in; out[o] = 0; }
@@ -249,7 +249,8 @@ static int inited;
 static void drain(void) {
   if (!inited) tmdb_init(); /* on first use: nothing to start at launch */
   unsigned f = app_frame(); if (f == lastFrame) return; lastFrame = f;
-  pthread_mutex_lock(&mu); int kg = phoneKeyGen != seenKeyGen; if (kg) { seenKeyGen = phoneKeyGen; snprintf(key, sizeof key, "%s", phoneKey); } pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); int kg = phoneKeyGen != seenKeyGen; if (kg) { seenKeyGen = phoneKeyGen; snprintf(key, sizeof key, "%s", phoneKey); snprintf(keySrc, sizeof keySrc, "phone"); } pthread_mutex_unlock(&mu);
+  if (kg) { store_root_remove("tmdbNoNuvio"); store_root_remove("tmdbNvKey"); } /* nuvio */
   if (kg || resetReq || strcmp(tabLang, i18n_lang())) { resetReq = 0; snprintf(tabLang, sizeof tabLang, "%s", i18n_lang()); reset(); }
   if (nent > MAX_ENT) evict();
   if (!haveDone) return;
@@ -280,8 +281,13 @@ void tmdb_init(void) {
   const char *b = getenv("SB_TMDB"); snprintf(apiBase, sizeof apiBase, "%s", b && *b ? b : "https://api.themoviedb.org/3"); /* SB_TMDB: tests only */
   for (int i = 0; i < SBK_TMDB_API_KEY_LEN && i + 1 < (int)sizeof builtin; i++) builtin[i] = (char)(SBK_TMDB_API_KEY[i] ^ SBK_TMDB_API_KEY_PAD[i % 32]);
   if (!key_ok(builtin)) builtin[0] = 0;
-  char *t = read_file(keyPath, NULL); if (t) { strip_ws(t, key, sizeof key); free(t); }
-  if (!key[0]) snprintf(key, sizeof key, "%s", builtin); /* a user's own key first, else the app's */
+  char *t = read_file(keyPath, NULL); if (t) { strip_ws(t, key, sizeof key); free(t); if (key_ok(key)) snprintf(keySrc, sizeof keySrc, "phone"); else key[0] = 0; }
+  /* nuvio */
+  if (!key[0] && !strcmp(store_root_get("acctKind", ""), "nuvio") && !store_root_get("tmdbNoNuvio", "")[0]) {
+    const char *nk = store_root_get("tmdbNvKey", "");
+    if (key_ok(nk)) { snprintf(key, sizeof key, "%s", nk); snprintf(keySrc, sizeof keySrc, "nuvio"); }
+  }
+  if (!key[0] && builtin[0]) { snprintf(key, sizeof key, "%s", builtin); snprintf(keySrc, sizeof keySrc, "builtin"); } /* a user's own key first, then Nuvio, else the app's */
   snprintf(tabLang, sizeof tabLang, "%s", i18n_lang());
   httpd_set_key_handler(key_from_phone);
 }
@@ -290,7 +296,56 @@ int tmdb_has_key(void) { drain(); return key[0] != 0; }
 /* the same from any thread (the pictures' workers): the key as it stands, nothing else touched */
 int tmdb_call_any(const char *path, char *url, size_t ucap, char *hdr, size_t hcap) { if (!key[0] || !apiBase[0]) return 0; call_url(path, key, url, ucap, hdr, hcap); return 1; }
 int tmdb_call(const char *path, char *url, size_t ucap, char *hdr, size_t hcap) { drain(); if (!key[0] || !apiBase[0]) return 0; call_url(path, key, url, ucap, hdr, hcap); return 1; }
-void tmdb_key_clear(void) { remove(keyPath); snprintf(key, sizeof key, "%s", builtin); resetReq = 1; }
+void tmdb_key_clear(void) {
+  remove(keyPath);
+  /* nuvio */
+  store_root_remove("tmdbNvKey");
+  store_root_set("tmdbNoNuvio", "1");
+  nvChecking[0] = 0;
+  snprintf(key, sizeof key, "%s", builtin);
+  snprintf(keySrc, sizeof keySrc, "%s", builtin[0] ? "builtin" : "");
+  resetReq = 1;
+}
+/* nuvio */
+const char *tmdb_key_source(void) { drain(); return keySrc; }
+static void on_nv_check(int st, const unsigned char *b, size_t n, void *ud) {
+  (void)b; (void)n; (void)ud;
+  char k[420];
+  snprintf(k, sizeof k, "%s", nvChecking);
+  nvChecking[0] = 0;
+  if (!k[0] || st != 200) { fprintf(stderr, "[tmdb] nuvio key check failed (%d)\n", st); return; }
+  if (!strcmp(keySrc, "phone") || store_root_get("tmdbNoNuvio", "")[0] || strcmp(store_root_get("acctKind", ""), "nuvio")) return;
+  store_root_set("tmdbNvKey", k);
+  snprintf(key, sizeof key, "%s", k);
+  snprintf(keySrc, sizeof keySrc, "nuvio");
+  resetReq = 1;
+  fprintf(stderr, "[tmdb] using Nuvio account TMDB key\n");
+}
+int tmdb_key_apply_nuvio(const char *raw) {
+  drain();
+  if (!raw || !raw[0]) return 0;
+  char k[420]; strip_ws(raw, k, sizeof k);
+  if (!key_ok(k)) return 2;
+  if (!strcmp(keySrc, "phone")) return 0; /* a key entered on the phone stays */
+  if (store_root_get("tmdbNoNuvio", "")[0]) return 0; /* removed on purpose */
+  if (!strcmp(keySrc, "nuvio") && !strcmp(key, k)) return 0;
+  if (nvChecking[0] && !strcmp(nvChecking, k)) return 1;
+  char url[2048], hdr[480];
+  call_url("/configuration", k, url, sizeof url, hdr, sizeof hdr);
+  snprintf(nvChecking, sizeof nvChecking, "%s", k);
+  if (!net_get_hdr(url, hdr[0] ? hdr : NULL, on_nv_check, NULL)) { nvChecking[0] = 0; return 0; }
+  return 1;
+}
+void tmdb_nuvio_drop(void) {
+  nvChecking[0] = 0;
+  store_root_remove("tmdbNvKey");
+  store_root_remove("tmdbNoNuvio");
+  if (!strcmp(keySrc, "nuvio")) {
+    snprintf(key, sizeof key, "%s", builtin);
+    snprintf(keySrc, sizeof keySrc, "%s", builtin[0] ? "builtin" : "");
+    resetReq = 1;
+  }
+}
 int tmdb_builtin(void) { if (!inited) tmdb_init(); return builtin[0] != 0; }
 unsigned tmdb_generation(void) { drain(); return gen; }
 int tmdb_wanted(const char *id) { drain(); return key[0] && strcmp(i18n_lang(), "en") && is_imdb(id); }

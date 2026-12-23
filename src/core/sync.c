@@ -1,6 +1,9 @@
 #include "core/notify.h"
 #include "core/away.h"
 #include "core/sync.h"
+/* nuvio */
+#include "core/nuvio.h"
+#include "core/nuvio_glue.h"
 #include "core/traktwatch.h"
 #include "core/traktrows.h"
 #include "core/app.h"
@@ -41,8 +44,12 @@ void sync_init(void) {
   SDL_AddEventWatch(on_event, NULL);
 }
 static void on_notify(void) { board_invalidate(); if (!rebuildWanted) { rebuildWanted = 1; rebuildSince = app_now(); } } /* new episodes or what is coming changed: the rows again, in a pause */
+/* nuvio */
+void sync_home_changed(void) { on_notify(); }
 void sync_tick(void) {
   double now = app_now();
+  /* nuvio */
+  if (acct_is_nuvio()) nv_tick();
   notify_tick(on_notify);
   if (!libBoot && now - bootAt >= 0.7) { libBoot = 1; sb_pull_library(on_lib, NULL); }
   if (!addonBoot && now - bootAt >= 0.9) { addonBoot = 1; sb_sync_addons(on_addons, NULL); }
