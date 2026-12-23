@@ -1,6 +1,6 @@
 # Nuvio integration (`nuvio` branch)
 
-`mkv9903/webos-origin` keeps **both** Stremio and Nuvio sign-in on top of `stremio-origin/webos` (`upstream/main`).
+`mkv9903/origin-nuvio` keeps **both** Stremio and Nuvio sign-in on top of `stremio-origin/webos` (`upstream/main`).
 
 ## App identity
 

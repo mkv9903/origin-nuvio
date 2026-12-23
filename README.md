@@ -16,7 +16,7 @@
 
 > **Origin Nuvio fork (`io.github.mkv9903.originnuvio`)**
 >
-> This repository (`mkv9903/webos-origin`, default branch `nuvio`) is an unofficial fork of [`stremio-origin/webos`](https://github.com/stremio-origin/webos) that adds **Nuvio** account, profile (avatars, hex colors, PIN verification, create/rename/recolor/delete), addon, Home catalog order, and library/progress sync alongside Stremio. Telemetry/crash reporting is off, the Detail page hides the top bar (keeping the clock/profile pill), **Home Studio → Layout** adds an **Auto-hide top bar** switch, and Indian-language audio/subtitle detection is improved.
+> This repository (`mkv9903/origin-nuvio`, default branch `nuvio`) is an unofficial fork of [`stremio-origin/webos`](https://github.com/stremio-origin/webos) that adds **Nuvio** account, profile (avatars, hex colors, PIN verification, create/rename/recolor/delete), addon, Home catalog order, and library/progress sync alongside Stremio. Telemetry/crash reporting is off, the Detail page hides the top bar (keeping the clock/profile pill), **Home Studio → Layout** adds an **Auto-hide top bar** switch, and Indian-language audio/subtitle detection is improved.
 >
 > See [docs/nuvio.md](docs/nuvio.md) for fork architecture, local keys, Linux preview, and webOS ARMv7 build steps. *(ARMv7 `.ipk` builds cleanly on Linux; TV testing on LG 32LK628BPTF / webOS 4.4 is in progress.)*
 
@@ -70,7 +70,7 @@ Trakt is optional. You link it with a code and the sign-in stays on the TV. Whil
 Stremio Origin uses Trakt but is not endorsed or certified by Trakt.
 
 ## Support
-- Report bugs/issues for this fork: [mkv9903/webos-origin/issues](https://github.com/mkv9903/webos-origin/issues)
+- Report bugs/issues for this fork: [mkv9903/origin-nuvio/issues](https://github.com/mkv9903/origin-nuvio/issues)
 - Upstream project: [stremio-origin/webos](https://github.com/stremio-origin/webos) (please do not report Origin Nuvio issues there).
 
 ## Credits

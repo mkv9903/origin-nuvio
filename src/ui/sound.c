@@ -100,7 +100,7 @@ void sound_play(int which) {
       else { int fd = open(cntPath, O_CREAT | O_WRONLY | O_TRUNC, 0644); if (fd >= 0) close(fd); fprintf(stderr, "[sound] the app ended while its sound was starting last time: sounds kept on (off only if it happens again)\n"); } } }
   if (which == SND_PLAY || which == SND_START || which == SND_HOLD) return; /* two sounds only: the tabs' and one for everything else */
   if (which != SND_TAB && which != SND_PROFILE) which = SND_FOCUS;
-  if (which < 0 || which >= SND_N || SDL_AtomicGet(&quiet) || !strcmp(store_get("uiSound", "true"), "false")) return;
+  if (which < 0 || which >= SND_N || SDL_AtomicGet(&quiet) || strcmp(store_get("uiSound", "false"), "true")) return; /* nuvio: default off */
   static double prev[SND_N], prevAny; double now = app_now();
   if (now - prev[which] < 0.06) return; /* asked twice for one move (the key and the drawing): once */
   SDL_AtomicSet(&softNext, which != SND_HOLD && which != SND_PLAY && which != SND_START && which != SND_PROFILE && now - prevAny < 0.16); /* a held key: quieter */
@@ -112,5 +112,5 @@ void sound_play(int which) {
 }
 void sound_focus(void) { sound_play(SND_FOCUS); }
 double sound_last(void) { return lastAsk; }
-void sound_keep(int on) { if (on && !strcmp(store_get("uiSound", "true"), "false")) on = 0; if (SDL_AtomicGet(&keep) == on) return; SDL_AtomicSet(&keep, on); if (started > 0) SDL_SemPost(wake); }
+void sound_keep(int on) { if (on && strcmp(store_get("uiSound", "false"), "true")) on = 0; if (SDL_AtomicGet(&keep) == on) return; SDL_AtomicSet(&keep, on); if (started > 0) SDL_SemPost(wake); } /* nuvio: default off */
 void sound_quiet(int on) { SDL_AtomicSet(&quiet, on); if (started > 0) SDL_SemPost(wake); }

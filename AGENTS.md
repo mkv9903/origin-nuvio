@@ -17,7 +17,7 @@
 
 ## Workspace and architecture
 
-- This repo (`mkv9903/webos-origin`) is a C11 / SDL2 / OpenGL ES 2.0 fork of `stremio-origin/webos` (`upstream`).
+- This repo (`mkv9903/origin-nuvio`) is a C11 / SDL2 / OpenGL ES 2.0 fork of `stremio-origin/webos` (`upstream`).
 - The previous Rust prototype (Arka) is archived separately in `archive/arka/` (gitignored, with its own `.git/`). Do not mix Arka code or Cargo setup into this repo.
 - Keep core logic under `src/core/`, shared UI primitives under `src/ui/`, screens under `src/screens/`, and platform code under `src/platform/{webos,linux,mac}/`.
 - Keep changes minimal and modular relative to `upstream` so upstream fixes remain easy to review and merge. Put Nuvio integration in dedicated modules (e.g. `src/core/nuvio*.c`) with small, clean hooks in `stremio.c`, `store.c`, `login.c`, and `whos.c`.
@@ -31,6 +31,6 @@
 
 ## Git
 
-- `origin` is `https://github.com/mkv9903/webos-origin.git`; `upstream` is `https://github.com/stremio-origin/webos.git`.
+- `origin` is `https://github.com/mkv9903/origin-nuvio.git`; `upstream` is `https://github.com/stremio-origin/webos.git`.
 - Save completed, verified milestones in focused Git commits only when asked.
 - Keep `local.properties`, `local.properties.example` (if untracked), `research/`, `archive/`, and `build/` out of commits unless explicitly requested.
