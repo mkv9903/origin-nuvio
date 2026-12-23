@@ -10,12 +10,15 @@
 # build/<target>/tp/libtp.a and reused until `--clean-tp`.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ORIGIN_BUILD="${ORIGIN_BUILD:-$HOME/origin-build}"   # the private build folder outside the repo: toolchain, SDK, sources, keys
+ORIGIN_BUILD="${ORIGIN_BUILD:-$([ -d "$ROOT/.toolchains" ] && echo "$ROOT/.toolchains" || echo "$HOME/origin-build")}"   # nuvio: prefer repo-local .toolchains/ when present
 TARGET="${1:-mac}"; shift || true
 RUN=0; CLEAN_TP=0
 for a in "$@"; do case "$a" in --run) RUN=1;; --clean-tp) CLEAN_TP=1;; esac; done
 B="$ROOT/build/$TARGET"; TP="$ROOT/third_party"; mkdir -p "$B/tp" "$B/obj"
-ZIG="${ZIG:-$ORIGIN_BUILD/zig-aarch64-macos-0.17.0/zig}"
+if [ -z "${ZIG:-}" ]; then
+  if [ -x "$ORIGIN_BUILD/zig-x86_64-linux-0.17.0/zig" ]; then ZIG="$ORIGIN_BUILD/zig-x86_64-linux-0.17.0/zig"
+  else ZIG="$ORIGIN_BUILD/zig-aarch64-macos-0.17.0/zig"; fi
+fi
 SDK="${SDK:-$ORIGIN_BUILD/sdk/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot}"
 MACSDL="${MACSDL:-$ORIGIN_BUILD/mac/sdl2}"
 

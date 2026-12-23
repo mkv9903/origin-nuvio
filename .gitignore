@@ -6,3 +6,4 @@ tools/crashrelay/.wrangler/
 /archive/
 /research/
 /local.properties
+/.toolchains/

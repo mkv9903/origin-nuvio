@@ -12,7 +12,13 @@
 
 <p align="center"><em>Stremio™ is a trademark of its owner. Stremio Origin is independent and unofficial, and is not affiliated with, endorsed by or sponsored by Stremio. LG is a trademark of its owner; its logo only shows which platform this is for.</em></p>
 
-<p align="center">You bring your own Stremio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
+<p align="center">You bring your own Stremio or Nuvio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
+
+> **Origin Nuvio fork (`io.github.mkv9903.originnuvio`)**
+>
+> This repository (`mkv9903/webos-origin`, default branch `nuvio`) is an unofficial fork of [`stremio-origin/webos`](https://github.com/stremio-origin/webos) that adds **Nuvio** account, profile (avatars, hex colors, PIN verification, create/rename/recolor/delete), addon, Home catalog order, and library/progress sync alongside Stremio. Telemetry/crash reporting is off, the Detail page hides the top bar (keeping the clock/profile pill), **Home Studio → Layout** adds an **Auto-hide top bar** switch, and Indian-language audio/subtitle detection is improved.
+>
+> See [docs/nuvio.md](docs/nuvio.md) for fork architecture, local keys, Linux preview, and webOS ARMv7 build steps. *(ARMv7 `.ipk` builds cleanly on Linux; TV testing on LG 32LK628BPTF / webOS 4.4 is in progress.)*
 
 ## Features
 - Seek previews: a picture of the film on the seek bar, for debrid and direct links
@@ -64,11 +70,12 @@ Trakt is optional. You link it with a code and the sign-in stays on the TV. Whil
 Stremio Origin uses Trakt but is not endorsed or certified by Trakt.
 
 ## Support
-- <img src="docs/heart.svg" height="18" align="top"> Support the project / Request a feature: [Ko-fi](https://ko-fi.com/simussu) <img src="docs/heart.svg" height="18" align="top">
-- <img src="docs/discord.svg" height="18" align="top"> [Discord](https://discord.gg/SJEtyV3kW6)
-- Report bugs/issues: [stremio-origin/webos/issues](https://github.com/stremio-origin/webos/issues)
+- Report bugs/issues for this fork: [mkv9903/webos-origin/issues](https://github.com/mkv9903/webos-origin/issues)
+- Upstream project: [stremio-origin/webos](https://github.com/stremio-origin/webos) (please do not report Origin Nuvio issues there).
 
 ## Credits
+- Upstream app: [stremio-origin/webos](https://github.com/stremio-origin/webos) (original Stremio Origin native LG webOS app, GPL-3.0).
+- Nuvio sync client modules adapted from [betterstremio/origin](https://github.com/betterstremio/origin) (GPL-3.0).
 - Interface sounds: [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney (CC0).
 - The glass look: [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev; the app ships a modified version.
 - Torrents: [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0); the app ships a modified version.
