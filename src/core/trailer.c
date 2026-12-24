@@ -2,6 +2,8 @@
 #include "core/net.h"
 #include "core/json.h"
 #include "core/best.h"
+#include "core/tmdb.h"
+#include "core/i18n.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +29,7 @@ static void cpy(char *d, size_t cap, const char *s) { snprintf(d, cap, "%s", s ?
 /* ---- small caches: a key, when, and a JSON value (owned) ------------------------------------- */
 #define MEMO_N 24
 typedef struct { char key[96]; double at; cJSON *v; } Memo;
-static Memo imdbCache[MEMO_N], imdbFail[MEMO_N], ytCache[MEMO_N], ytFail[MEMO_N], ytCap[MEMO_N], cineYt[MEMO_N], trCache[MEMO_N];
+static Memo imdbCache[MEMO_N], imdbFail[MEMO_N], ytCache[MEMO_N], ytFail[MEMO_N], ytCap[MEMO_N], cineYt[MEMO_N], tmdbYt[MEMO_N], trCache[MEMO_N]; /* nuvio: tmdbYt cache */
 static cJSON *memo_get(Memo *m, const char *key, double maxAge) {
   double t = now_s();
   for (int i = 0; i < MEMO_N; i++) if (m[i].v && !strcmp(m[i].key, key)) return t - m[i].at < maxAge ? m[i].v : NULL;
@@ -96,6 +98,7 @@ typedef struct Job {
   int imdbTry; double imdbRetryAt;
   int capsLeft, capsFired; double capsCapAt;
   int cineTi;
+  char tmdbYtId[20]; /* nuvio: TMDB YouTube fallback ID */
   struct Job *next;
 } Job;
 static Job *jobs; static unsigned nextTok = 1;
@@ -394,6 +397,81 @@ static void on_yt_url(Job *j, const char *url, const char *err) {
   cJSON_AddItemToObject(o, "subs", subs ? cJSON_Duplicate(subs, 1) : cJSON_CreateArray());
   reply(j, o);
 }
+static void try_cine_yt(Job *j) {
+  if (j->sent || j->cancelled) return;
+  if (!j->nyt) { reply(j, err_obj("unavailable")); return; }
+  yt_resolve(j, j->yt[0], on_yt_url);
+}
+static void on_tmdb_yt_url(Job *j, const char *url, const char *err) {
+  (void)err;
+  if (j->sent || j->cancelled) return;
+  if (!*url) { try_cine_yt(j); return; }
+  const cJSON *c = memo_get(ytCache, j->tmdbYtId, 1e9), *subs = js_arr(c, "subs");
+  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "url", url); cJSON_AddStringToObject(o, "name", "Trailer"); cJSON_AddStringToObject(o, "source", "youtube");
+  { const char *lo = js_str(c, "lo", ""); if (j->lq && *lo && strcmp(lo, url)) { cJSON *dn = cJSON_AddArrayToObject(o, "down"); cJSON_AddItemToArray(dn, cJSON_CreateString(lo)); } }
+  cJSON_AddItemToObject(o, "subs", subs ? cJSON_Duplicate(subs, 1) : cJSON_CreateArray());
+  fprintf(stderr, "[trailer] %s -> tmdb youtube %s\n", j->imdb, j->tmdbYtId);
+  reply(j, o);
+}
+static int tmdb_pick_yt(const cJSON *results, char *out, size_t cap) {
+  const char *ui = i18n_lang(), *bestKey = ""; int bestSc = -1; const cJSON *v;
+  cJSON_ArrayForEach(v, results) {
+    if (strcasecmp(js_str(v, "site", ""), "YouTube")) continue;
+    const char *ty = js_str(v, "type", ""), *k = js_str(v, "key", ""), *lg = js_str(v, "iso_639_1", "");
+    int sc = !strcasecmp(ty, "Trailer") ? 100 : !strcasecmp(ty, "Teaser") ? 40 : 0;
+    if (!sc || !valid_yt(k)) continue;
+    if (js_bool(v, "official", 0)) sc += 30;
+    if (ui && *ui && !strcasecmp(lg, ui)) sc += 20;
+    else if (!strcasecmp(lg, "en")) sc += 10;
+    if (sc > bestSc) { bestSc = sc; bestKey = k; }
+  }
+  if (!*bestKey) return 0;
+  cpy(out, cap, bestKey); return 1;
+}
+static void on_tmdb_videos(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len; Job *j = ud;
+  if (j->sent || j->cancelled) { job_unref(j); return; }
+  cJSON *r = st == 200 ? net_json(body) : NULL;
+  char yt[20] = ""; int ok = r && tmdb_pick_yt(js_arr(r, "results"), yt, sizeof yt);
+  net_json_free(r);
+  if (st == 200) memo_put(tmdbYt, j->imdb, cJSON_CreateString(ok ? yt : ""));
+  if (ok) { cpy(j->tmdbYtId, sizeof j->tmdbYtId, yt); yt_resolve(j, yt, on_tmdb_yt_url); }
+  else try_cine_yt(j);
+  job_unref(j);
+}
+static void on_tmdb_find(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len; Job *j = ud;
+  if (j->sent || j->cancelled) { job_unref(j); return; }
+  cJSON *r = st == 200 ? net_json(body) : NULL;
+  const char *kind = "movie"; const cJSON *hit = cJSON_GetArrayItem(js_arr(r, "movie_results"), 0);
+  if (!hit) { kind = "tv"; hit = cJSON_GetArrayItem(js_arr(r, "tv_results"), 0); }
+  int tid = hit ? (int)js_num(hit, "id", 0) : 0;
+  net_json_free(r);
+  if (tid > 0) {
+    char p[64]; snprintf(p, sizeof p, "/%s/%d/videos", kind, tid);
+    j->refs++;
+    if (!tmdb_request(p, on_tmdb_videos, j)) { job_unref(j); try_cine_yt(j); }
+  } else {
+    if (st == 200) memo_put(tmdbYt, j->imdb, cJSON_CreateString(""));
+    try_cine_yt(j);
+  }
+  job_unref(j);
+}
+static void try_tmdb_then_cine(Job *j) {
+  if (!tmdb_has_key() || !valid_tt(j->imdb, 1, 20)) { try_cine_yt(j); return; }
+  const cJSON *c = memo_get(tmdbYt, j->imdb, 1800);
+  if (c && cJSON_IsString(c)) {
+    if (c->valuestring && valid_yt(c->valuestring)) {
+      cpy(j->tmdbYtId, sizeof j->tmdbYtId, c->valuestring);
+      yt_resolve(j, j->tmdbYtId, on_tmdb_yt_url);
+      return;
+    }
+    try_cine_yt(j); return;
+  }
+  char p[80]; snprintf(p, sizeof p, "/find/%s?external_source=imdb_id", j->imdb);
+  j->refs++;
+  if (!tmdb_request(p, on_tmdb_find, j)) { job_unref(j); try_cine_yt(j); }
+}
 static void decide(Job *j) {
   const cJSON *list = j->imdbList; int nl = cJSON_GetArraySize(list), nc = cJSON_GetArraySize(j->caps);
   if (nl) {
@@ -407,8 +485,7 @@ static void decide(Job *j) {
     }
     imdb_reply(j, v0, NULL); return;
   }
-  if (!j->nyt) { reply(j, err_obj("unavailable")); return; }
-  yt_resolve(j, j->yt[0], on_yt_url);
+  try_tmdb_then_cine(j); /* nuvio: IMDb -> TMDB YouTube -> Cinemeta YouTube */
 }
 static void with_yt(Job *j) {
   j->got = 0;

@@ -686,6 +686,7 @@ void bg_set_mode(int detail) {
   snprintf(bgWant, sizeof bgWant, "%s", bgL[bgTop].url); bgAlt[0] = 0; bgNotBefore = NOW; bgWaiting = 1;
 }
 static void bg_fade_away(void) { if (!bgL[bgTop].url[0] && !bgL[!bgTop].url[0]) return;
+  if (bgFadingOut && bgFade.on) return;
   if (bgFade.on && bgFadingIn) { bgL[!bgTop].url[0] = 0; bgL[!bgTop].tex = 0; } /* the one still arriving is dropped */
   bgFadingIn = 0; bgFadingOut = 1; timer_start(&bgFade, 0.3f); }
 void bg_clear(void) { bgCur[0] = 0; bgWaiting = 0; bg_fade_away(); }

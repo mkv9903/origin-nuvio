@@ -198,7 +198,7 @@ static void logos_ahead(int idx) {
 static void head_want(void) {
   logos_ahead(L.zone == 1 ? L.idx : 0);
   const LibIt *o = at(L.zone == 1 ? L.idx : 0);
-  if (!o) { if (L.cur.on) { L.prev = L.cur; L.cur.on = 0; timer_start(&L.headIn, 0.35f); } L.shownId[0] = L.wantId[0] = 0; L.wantStage = 0; return; }
+  if (!o) { if (L.cur.on) { L.prev = L.cur; L.cur.on = 0; timer_start(&L.headIn, 0.35f); } L.shownId[0] = L.wantId[0] = 0; L.wantStage = 0; bg_clear(); return; } /* nuvio: fade out stale backdrop when library or filter is empty */
   if (!strcmp(L.shownId, o->it.id)) { L.wantStage = 0; L.wantId[0] = 0; return; } /* already there (or on its way) */
   if (L.wantStage && !strcmp(L.wantId, o->it.id)) return;
   snprintf(L.wantId, sizeof L.wantId, "%s", o->it.id); L.wantIdx = L.items[L.zone == 1 ? L.idx : 0]; L.wantStage = 1; L.wantAt = app_now() + (L.shownId[0] ? 0.22 : 0);

@@ -431,7 +431,7 @@ static int key(int k) {
     return 1; }
   /* the row of faces */
   int n = tiles();
-  if (k == K_BACK) { if (W.from == 0 && profiles_locked(profiles_active())) return 1; close_page(); return 1; } /* (the start's page, a locked person in use: Back does not leave them in use without their code) */
+  if (k == K_BACK) { if (W.from == 0) { exit_ask(); return 1; } close_page(); return 1; } /* nuvio: cold-start Back uses press-again-to-exit instead of entering an unselected profile */
   if (k == K_LEFT && W.sel > 0) W.sel--; else if (k == K_RIGHT && W.sel < n - 1) W.sel++;
   else if (k == K_OK) { if (is_add(W.sel)) pick_ok(W.sel); else { W.holding = 1; W.okAt = app_now(); } }
   else nudge_start(&W.nudge, k);
