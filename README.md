@@ -1,9 +1,3 @@
-<p align="center">
-  <img src="pkg/largeIcon.png" width="128" alt="Origin Nuvio" align="middle">
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/platform-lg.svg" height="72" alt="LG" align="middle">
-</p>
-
 <h1 align="center">Origin Nuvio for LG webOS</h1>
 
 <p align="center">A native app for Stremio and Nuvio addons, written in C.</p>
