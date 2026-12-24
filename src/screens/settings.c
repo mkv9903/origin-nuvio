@@ -370,7 +370,7 @@ static void show_cat(int i, int dir) { S.shown = i; S.optsAt = app_now(); S.opts
 static struct { int on, cat, idx; } resumeAt; /* Edit Home opened from here: back on its row when it closes */
 static void enter(const void *p) { (void)p;
   const char *email = sb_user_email(); char prem[96] = ""; /* (a Premium account says until when; any other, nothing) */
-  cJSON *u = store_node("user"); const char *pe = js_str(u, "premium_expire", NULL);
+  cJSON *u = acct_is_nuvio() ? NULL : store_node("user"); const char *pe = js_str(u, "premium_expire", NULL); /* nuvio */
   if (pe && strncmp(pe, "000", 3)) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(pe, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; time_t t = timegm(&tm); if (t > time(NULL)) { char d[64]; strftime(d, sizeof d, "%a %b %d %Y", &tm); snprintf(prem, sizeof prem, "%s", T1("Premium until {d}", "d", d)); } } }
   snprintf(S.acct, sizeof S.acct, "%s%s%s", email && *email ? email : T("Signed in"), prem[0] ? "  ·  " : "", prem);
   lookList = 1; (void)openLookList; build(); S.zone = 0; S.cat = 0; S.idx = 0; S.pick = -1; show_cat(0, 1);

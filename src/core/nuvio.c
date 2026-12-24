@@ -1008,8 +1008,8 @@ void nv_profile_select(int index) {
     nv_scope(cur, from, sizeof from);
   nv_scope(index, to, sizeof to);
   syncGen++;
-  store_scope_swap(cur ? from : NULL, to, SCOPED,
-                   NSCOPED); /* the old profile's data set aside, this one's back: instant, nothing downloaded */
+  /* nuvio: swap SCOPED[] plus PERSON[], adOn_*, and aspect_* locally per profile */
+  store_scope_swap_person(cur ? from : NULL, to, SCOPED, NSCOPED); /* the old profile's data set aside, this one's back: instant, nothing downloaded */
   char v[16];
   snprintf(v, sizeof v, "%d", index);
   store_set("nvProfile", v);
