@@ -19,6 +19,7 @@
 #include "cJSON.h"
 #include "core/profiles.h"
 #include "core/profsync.h"
+#include "core/nuvio_glue.h" /* nuvio */
 #include "core/scrobble.h"
 #include "screens/whos.h"
 #include <stdlib.h>
@@ -103,6 +104,7 @@ static cJSON *pendingProf; /* a "profiles" come while signing in: taken once sig
 static int metasSent; /* this TV's libraries told once a connection (a phone connecting: again) */
 static int lib_busy(const char *id) { return player_open() && strcmp(id, profiles_active()) != 0; } /* (never another's file loaded over a playing session) */
 static cJSON *on_prof(const char *t, const cJSON *m) {
+  if (acct_is_nuvio()) return NULL; /* nuvio: Stremio mobile profile sync conflicts with Nuvio profiles */
   if (!sb_signed_in() || SCR == SCR_LOGIN) { if (!strcmp(t, "profiles")) { cJSON_Delete(pendingProf); pendingProf = cJSON_Duplicate(m, 1); } return NULL; }
   cJSON *out = cJSON_CreateArray(); const char *id = cJSON_IsString(cJSON_GetObjectItemCaseSensitive(m, "id")) ? cJSON_GetObjectItemCaseSensitive(m, "id")->valuestring : "";
   if (!strcmp(t, "profiles")) { int rep = 0, ch = profsync_take(m, &rep); if (ch < 0) { cJSON_Delete(out); return NULL; }
@@ -132,9 +134,11 @@ static void on_key(int k) { if (saver_on()) { app_activity(); return; } app_acti
 /* the phone's account: this TV follows it (signed out, or another user: signed in as the phone is, its addons and
    library brought down and Home made again, as a sign-in here); the same user, or a phone signed out: left as it is */
 static void on_account(const char *ak, const char *userJson) { app_activity();
+  if (acct_is_nuvio()) return; /* nuvio: ignore Stremio mobile account messages (sb_auth_key() is NULL) */
   if (!ak || !*ak) return; cJSON *u = cJSON_Parse(userJson ? userJson : ""); const cJSON *id = cJSON_GetObjectItemCaseSensitive(u, "_id");
+  const char *sak = sb_auth_key();
   int same = sb_signed_in() && cJSON_IsString(id) && sb_user_id() && !strcmp(sb_user_id(), id->valuestring); cJSON_Delete(u);
-  if (same || (sb_signed_in() && !strcmp(sb_auth_key(), ak))) return;
+  if (same || (sb_signed_in() && sak && !strcmp(sak, ak))) return;
   app_overlay_close(); /* (the sign-in opens: nothing left over it) */
   fprintf(stderr, "[cast] account from the phone: %s\n", sb_signed_in() ? "another user" : "signing in");
   if (player_open()) player_cast(4, 0);
@@ -156,7 +160,7 @@ void castlink_start(void) {
   cast_start(&h);
 }
 void castlink_tick(float dt) { cast_tick(); caster_tick();
-  if (pendingProf && sb_signed_in() && SCR != SCR_LOGIN) { int rep = 0; if (profsync_take(pendingProf, &rep) > 0) whos_person_refresh(); cJSON_Delete(pendingProf); pendingProf = NULL; } tween_to(&codeA, codeNow[0] ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_tick(&codeA, dt); }
+  if (pendingProf && sb_signed_in() && SCR != SCR_LOGIN) { if (!acct_is_nuvio()) { int rep = 0; if (profsync_take(pendingProf, &rep) > 0) whos_person_refresh(); } cJSON_Delete(pendingProf); pendingProf = NULL; } tween_to(&codeA, codeNow[0] ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_tick(&codeA, dt); }
 /* the code to type on the phone: a glass pill at the top middle, over everything, while it is asked for */
 void castlink_draw(void) {
   float a = codeA.v; if (a <= 0.004f) return; static char shown[8]; if (codeNow[0]) snprintf(shown, sizeof shown, "%s", codeNow);

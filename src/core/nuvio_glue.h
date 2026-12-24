@@ -28,6 +28,7 @@ unsigned net_get_bg(const char *url, int timeoutMs, NetCb cb, void *ud);
 
 int store_write_atomic(const char *path, const void *data, size_t len);
 void store_scope_swap(const char *from, const char *to, const char *const *keys, int nkeys);
+void store_scope_swap_person(const char *from, const char *to, const char *const *keys, int nkeys);
 void store_scope_forget(const char *prefix);
 int store_sign_out(void);
 

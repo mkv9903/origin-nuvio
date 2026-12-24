@@ -97,6 +97,77 @@ void store_scope_swap(const char *from, const char *to, const char *const *keys,
   }
 }
 
+static int in_key_list(const char *k, const char *const *keys, int nkeys) {
+  for (int i = 0; i < nkeys; i++)
+    if (!strcmp(keys[i], k)) return 1;
+  return 0;
+}
+
+/* nuvio: swap SCOPED[] plus all store_is_person_key() entries (PERSON[], adOn_*, aspect_*).
+   Collects keys before removing because mutating a cJSON object during iteration is unsafe.
+   When from == NULL and no file exists yet for `to` (first login), existing prefs stay intact. */
+void store_scope_swap_person(const char *from, const char *to, const char *const *keys, int nkeys) {
+  char d[1200], p[1400], name[160];
+  acct_dir(d, sizeof d);
+  cJSON *root = store_tree(1);
+  if (from && safe_scope_name(from, name, sizeof name) && strcmp(name, "none")) {
+    cJSON *out = cJSON_CreateObject();
+    if (out) {
+      const cJSON *e;
+      cJSON_ArrayForEach(e, root) {
+        if (!e->string) continue;
+        if (in_key_list(e->string, keys, nkeys) || store_is_person_key(e->string))
+          cJSON_AddItemToObject(out, e->string, cJSON_Duplicate(e, 1));
+      }
+      snprintf(p, sizeof p, "%s/%s.json", d, name);
+      store_write_json(p, out);
+      cJSON_Delete(out);
+    }
+  }
+  cJSON *in = NULL;
+  if (to && safe_scope_name(to, name, sizeof name) && strcmp(name, "none")) {
+    snprintf(p, sizeof p, "%s/%s.json", d, name);
+    int bad = 0;
+    in = store_read_json(p, &bad);
+    if (!cJSON_IsObject(in)) { cJSON_Delete(in); in = NULL; }
+  }
+  int clearPerson = (from != NULL) || (in != NULL);
+  for (int i = 0; i < nkeys; i++)
+    store_root_remove(keys[i]);
+  if (clearPerson) {
+    char **drop = NULL;
+    int nd = 0, cap = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, root) {
+      if (!e->string || !store_is_person_key(e->string)) continue;
+      if (nd == cap) {
+        int ncap = cap ? cap * 2 : 32;
+        char **tmp = realloc(drop, (size_t)ncap * sizeof *tmp);
+        if (!tmp) break;
+        drop = tmp;
+        cap = ncap;
+      }
+      size_t len = strlen(e->string) + 1;
+      drop[nd] = malloc(len);
+      if (drop[nd]) { memcpy(drop[nd], e->string, len); nd++; }
+    }
+    for (int i = 0; i < nd; i++) {
+      store_root_remove(drop[i]);
+      free(drop[i]);
+    }
+    free(drop);
+  }
+  if (in) {
+    const cJSON *e;
+    cJSON_ArrayForEach(e, in) {
+      if (!e->string) continue;
+      if (in_key_list(e->string, keys, nkeys) || store_is_person_key(e->string))
+        store_root_set_node(e->string, cJSON_Duplicate(e, 1));
+    }
+    cJSON_Delete(in);
+  }
+}
+
 void store_scope_forget(const char *prefix) {
   if (!prefix || !prefix[0]) return;
   char d[1200], p[1500];
