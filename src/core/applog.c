@@ -491,6 +491,9 @@ static void *share_job(void *arg) {
   return NULL;
 }
 int applog_share_start(void) {
+  /* nuvio: disabled so logs are never sealed with upstream's LS_PUB or posted to api.telegra.ph */
+  share_set(-1, "relay");
+  return 0;
   pthread_mutex_lock(&mu);
   int busy = SH.running;
   pthread_mutex_unlock(&mu);

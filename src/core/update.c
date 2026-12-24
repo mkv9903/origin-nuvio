@@ -27,8 +27,9 @@
 #define SB_APP_ID "io.github.mkv9903.originnuvio"
 #endif
 
-#define UPD_GH "https://api.github.com/repos/stremio-origin/webos/releases?per_page=8"
-#define UPD_MAN "https://stremio-origin.github.io/webos/api/apps/" SB_APP_ID "/manifest.json"
+#define UPD_ENABLED 0 /* nuvio: disable auto-update checks until Origin Nuvio publishes releases */
+#define UPD_GH "https://api.github.com/repos/mkv9903/origin-nuvio/releases?per_page=8"
+#define UPD_MAN "https://mkv9903.github.io/origin-nuvio/api/apps/" SB_APP_ID "/manifest.json"
 typedef struct { char ver[24], url[512], sha[72]; char notes[5][256]; int nnotes; } Rel;
 static struct {
   char cur[24], appinfo[1200]; int read; Rel avail; int has, state; char msg[240]; unsigned serial;
@@ -162,6 +163,9 @@ void update_check(int manual) {
   read_current();
   if (U.state == UPD_CHECKING || U.state == UPD_INSTALLING) return;
   const char *gh = getenv("SB_UPD_GH"); /* development: another release list (a local server) */
+#if !UPD_ENABLED
+  if (!gh) { U.state = UPD_IDLE; U.has = 0; if (manual) toast(T("Updates are disabled in this build"), 2500, NULL); changed(); return; }
+#endif
   if (!manual && !forceCheck && !gh && now_ms() - atof(store_get("updAt", "0")) < 6 * 3600000.0 && !*store_get("updVer", "")) { U.state = UPD_IDLE; return; }
   U.state = UPD_CHECKING; U.msg[0] = 0; changed();
   net_get_timeout(gh ? gh : UPD_GH, 15000, on_releases, (void *)(size_t)manual);
