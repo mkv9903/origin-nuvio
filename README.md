@@ -2,7 +2,7 @@
 
 <p align="center">A native app for Stremio and Nuvio addons, written in C.</p>
 
-<p align="center"><em>Stremio™ is a trademark of its owner. Origin Nuvio is an independent, unofficial fork of Stremio Origin and is not affiliated with, endorsed by, or sponsored by Stremio. LG is a trademark of its owner; its logo only shows which platform this is for.</em></p>
+<p align="center"><em>Stremio™ and LG™ are trademarks of their respective owners. Origin Nuvio is an independent, unofficial fork of Stremio Origin and is not affiliated with, endorsed by, or sponsored by Stremio, Nuvio, or LG.</em></p>
 
 <p align="center">You bring your own Stremio or Nuvio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
 
