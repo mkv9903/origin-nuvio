@@ -83,10 +83,31 @@ static unsigned nextId = 1; static int npending;
                        every stream addon at once, and three made the fourth addon onward wait behind the slow ones */
 #define SLOW0 5
 
+#define NET_BODY_MAX (16u * 1024 * 1024)
+static void log_url_safe(const char *tag, size_t a, size_t b, const char *url) {
+  const char *u = url ? url : "?", *q = strchr(u, '?');
+  size_t n = q ? (size_t)(q - u) : strlen(u);
+  if (n > 160) n = 160;
+  fprintf(stderr, "[memcap] %s (%zu+%zu bytes): %.*s\n", tag, a, b, (int)n, u);
+}
 static size_t on_data(char *p, size_t s, size_t n, void *ud) {
   Req *r = ud; size_t add = s * n;
   if (r->cancelled) return 0;
-  if (r->len + add + 1 > r->cap) { r->cap = (r->len + add + 1) * 2; r->body = realloc(r->body, r->cap); }
+  if (add > NET_BODY_MAX || r->len > NET_BODY_MAX || r->len + add > NET_BODY_MAX) {
+    log_url_safe("net response capped", r->len, add, r->url);
+    return 0;
+  }
+  if (r->len <= 2u * 1024 * 1024 && r->len + add > 2u * 1024 * 1024)
+    log_url_safe("net response >2MB", r->len, add, r->url);
+  size_t need = r->len + add + 1;
+  if (need > r->cap) {
+    size_t nc = need * 2;
+    if (nc > NET_BODY_MAX + 1) nc = NET_BODY_MAX + 1;
+    if (nc < need) nc = need;
+    unsigned char *nb = realloc(r->body, nc);
+    if (!nb) { log_url_safe("net realloc failed", nc, 0, r->url); return 0; }
+    r->body = nb; r->cap = nc;
+  }
   memcpy(r->body + r->len, p, add); r->len += add; r->body[r->len] = 0; return add;
 }
 /* net_size: "Content-Range: bytes 0-0/<total>" (a 200 instead: its Content-Length); each redirect starts over */

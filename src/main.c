@@ -11,6 +11,9 @@
 #include <locale.h>
 #include <unistd.h>
 #include <signal.h>
+#if defined(__GLIBC__) || defined(SB_WEBOS)
+#include <malloc.h>
+#endif
 #ifdef SB_MAC
 #include <execinfo.h>
 static void on_alarm(int sig) { (void)sig; void *fr[48]; int n = backtrace(fr, 48); backtrace_symbols_fd(fr, n, 2); _exit(3); }
@@ -204,6 +207,9 @@ static void mem_guard(void) {
         if (lvl >= 2) { img_release_unused(4); gfx_pool_clear(); }
         else if (lvl == 1) { img_release_unused(img_budget_mb() / 2); gfx_pool_clear(); }
         else if (film) { img_release_unused(12); gfx_pool_clear(); } /* (back on the page, they come again as they are drawn) */
+#if defined(__GLIBC__) || defined(SB_WEBOS)
+        if (lvl >= 1) malloc_trim(0);
+#endif
         { extern void sp_mem_level(int); sp_mem_level(lvl); } /* the seek previews' decoders rest while the TV is nearly out */
         if (lvl != gLvl) { fprintf(stderr, "[mem] guard %d -> %d: app %d MB, TV free %d MB of %d%s\n", gLvl, lvl, rss, fr, tot, film ? " (a film plays)" : ""); gLvl = lvl; } } }
 }
@@ -219,6 +225,9 @@ static int SDLCALL bg_watch(void *ud, SDL_Event *e) { (void)ud; if (e->type == S
   return 0; } /* (Android: the loop then stops inside SDL_PollEvent) */
 int main(int argc, char **argv) {
   (void)argc; (void)argv;
+#if defined(__GLIBC__) || defined(SB_WEBOS)
+  mallopt(M_ARENA_MAX, 2);
+#endif
   /* webOS hands a native app its launch parameters as JSON in its first argument: a phone opening it to play something
      says {"cast":1} (Android TV: the link's ?cast=1, or SB_LAUNCH_CAST) */
   app_launch_params(getenv("SB_LAUNCH_CAST") ? "{\"cast\":1}" : argc > 1 ? argv[1] : NULL);
