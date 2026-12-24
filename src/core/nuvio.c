@@ -581,6 +581,7 @@ static void on_locks(int st, const cJSON *j, void *ud) {
   Box *x = ud;
   cJSON *ps = store_node("nvProfiles");
   if (st == 200 && cJSON_IsArray(j) && cJSON_IsArray(ps)) {
+    int changed = 0;
     const cJSON *row;
     cJSON_ArrayForEach(row, j) {
       int idx = (int)js_num(row, "profile_index", 0);
@@ -588,14 +589,17 @@ static void on_locks(int st, const cJSON *j, void *ud) {
       int on = js_bool(row, "pin_enabled", 0);
       cJSON *p;
       cJSON_ArrayForEach(p, ps)
-        if ((int)js_num(p, "i", 0) == idx) {
+        if ((int)js_num(p, "i", 0) == idx && js_bool(p, "pin", 0) != on) {
           cJSON_DeleteItemFromObjectCaseSensitive(p, "pin");
           cJSON_AddBoolToObject(p, "pin", on);
+          changed = 1;
         }
     }
-    store_set_node("nvProfiles", ps);
-    store_flush();
-    profiles_sync_nuvio();
+    if (changed) {
+      store_set_node("nvProfiles", ps);
+      store_flush();
+      profiles_sync_nuvio();
+    }
   }
   if (x->cb)
     x->cb(1, NULL, x->ud);
@@ -704,6 +708,12 @@ static void on_owner(int st, const cJSON *j,
   free(x);
 }
 void nv_pull_profiles(NvDoneCb cb, void *ud) {
+  static double lastAutoAt;
+  double now = SDL_GetTicks() / 1000.0;
+  if (!cb && lastAutoAt > 0 && now - lastAutoAt < 15.0)
+    return;
+  if (!cb)
+    lastAutoAt = now;
   Box *x = calloc(1, sizeof *x);
   x->cb = cb;
   x->ud = ud;
@@ -1452,6 +1462,13 @@ static void on_pull(int st, const unsigned char *b, size_t n, void *ud) {
     job_end(j, 0);
     return;
   }
+  if (n > 12u * 1024 * 1024) {
+    fprintf(stderr, "[memcap] nuvio pull capped stage=%d bytes=%zu\n", j->stage, n);
+    job_end(j, 0);
+    return;
+  }
+  if (n > 512u * 1024)
+    fprintf(stderr, "[memcap] nuvio pull stage=%d bytes=%zu\n", j->stage, n);
   char *c = malloc(n + 1);
   if (!c) {
     job_end(j, 0);

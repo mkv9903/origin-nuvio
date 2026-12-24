@@ -2309,7 +2309,8 @@ static void st_layout(SLay *L, int cat, int confirm) {
     for (int i = 0; i < n; i++) { SItem *t = si_add(L, IK_TILE, 0, 200.0f * i, y, 180, 104, lb[i], v[i]); t->off = off || (style_shown() == LY_UNFOLD && !strcmp(v[i], "bg")); /* (Unfold has no backdrop to play behind: there it is always in the unit, and the tiles say so) */ int m = text_wrap_count(T(lb[i]), 196, 2, 24, 700, 0); if (m > L->tln) L->tln = m; }
     y += 104 + 10 + L->tln * 30 + 22;
     if (!off && st_no_trailer()) { L->ntY = y; L->ntl = text_wrap_count(T("No trailer for this title"), ST_W, 2, 24, 500, 0); y += L->ntl * 30 + 14; } /* (the choice still saves) */
-    float h = si_row(L, IK_STEP, 1, y, "Volume", NULL); L->it[L->n - 1].off = off; y += h + 12; break; }
+    float h = si_row(L, IK_STEP, 1, y, "Volume", NULL); L->it[L->n - 1].off = off; y += h + 12;
+    h = si_row(L, IK_STEP, 2, y, "Delay", NULL); L->it[L->n - 1].off = off; y += h + 12; break; } /* nuvio */
   case C_SPOILERS: n = settings_choices("spoilers", v, lb, 3); for (int i = 0; i < n; i++) y += si_row(L, IK_OPT, 0, y, lb[i], v[i]) + 12;
     L->sampleY = y + 6; y += 6 + 214 + 14 + 36 + 2 * 32 + 12; break;
   case C_CLOCK: n = settings_choices("clockFormat", v, lb, 2); for (int i = 0; i < n; i++) y += si_row(L, IK_OPT, 0, y, lb[i], v[i]) + 12; break;
@@ -2483,11 +2484,13 @@ static void st_leave_quiet(void) { if (!ED.on) return; extern float topnav_editk
   store_preview_clear(); accent_scope(NULL, NULL, NULL); accent_fade_time(0); app_clock_refresh(); tween_set(&ED.pill, 0); tween_set(&ED.rk, 0); tween_set(&ED.ak, 0); topnav_editk = 0; }
 static void st_close(Board *b) { st_finish(b, 0); }
 static void st_reset_all(Board *b) { store_preview_clear(); store_set("homeLayout", "");
-  if (!home_rows_only()) { static const char *const K[] = { "accent", "clockFormat", "spoilers", "ssDelay", "bgTrailer", "trailerPlace", "bgTrailerVol" }; store_set("homeScale", "100"); store_set("homeStyle", "0"); for (size_t i = 0; i < sizeof K / sizeof K[0]; i++) store_set(K[i], settings_look_default(K[i])); store_set("topBarAutoHide", "false"); } /* nuvio */
+  if (!home_rows_only()) { static const char *const K[] = { "accent", "clockFormat", "spoilers", "ssDelay", "bgTrailer", "trailerPlace", "bgTrailerVol", "bgTrailerDelay" }; store_set("homeScale", "100"); store_set("homeStyle", "0"); for (size_t i = 0; i < sizeof K / sizeof K[0]; i++) store_set(K[i], settings_look_default(K[i])); store_set("topBarAutoHide", "false"); } /* nuvio */
   board_home_relayout(); int n = first_visible_row(b, 0, 1); if (b->rowIdx >= b->n || b->rows[b->rowIdx].shelved) b->rowIdx = n >= 0 ? n : 0; app_edit_kick(-1, 1); fprintf(stderr, "[home] studio: reset\n"); }
 static void st_scale(Board *b, int k) { int v = atoi(store_get("homeScale", "100")), mx = scale_max(); if (v < 40 || v > 130) v = 100; if (v > mx) v = mx; v += (k == K_RIGHT ? 10 : -10); if (v < 40 || v > mx) { nudge_start(&b->nudge, k); return; } char t[8]; snprintf(t, sizeof t, "%d", v); store_set("homeScale", t); board_home_rescale(); app_edit_kick(k == K_RIGHT ? 1 : -1, 1); sound_play(SND_TOGGLE); }
 static void st_volume(Board *b, int k) { const char *v[10]; int n = settings_choices("bgTrailerVol", v, NULL, 10), ci = 0; const char *cur = store_get("bgTrailerVol", settings_look_default("bgTrailerVol")); for (int i = 0; i < n; i++) if (!strcmp(v[i], cur)) ci = i;
   int nx = ci + (k == K_RIGHT ? 1 : -1); if (nx < 0 || nx >= n) { nudge_start(&b->nudge, k); return; } store_set("bgTrailerVol", v[nx]); btr_volume_apply(); sound_play(SND_TOGGLE); } /* (heard at once on the trailer playing) */
+static void st_trailer_delay(Board *b, int k) { const char *v[8]; int n = settings_choices("bgTrailerDelay", v, NULL, 8), ci = 0; const char *cur = store_get("bgTrailerDelay", settings_look_default("bgTrailerDelay")); for (int i = 0; i < n; i++) if (!strcmp(v[i], cur)) ci = i;
+  int nx = ci + (k == K_RIGHT ? 1 : -1); if (nx < 0 || nx >= n) { nudge_start(&b->nudge, k); return; } store_set("bgTrailerDelay", v[nx]); sound_play(SND_TOGGLE); } /* nuvio */
 static void st_commit(Board *b, const SItem *t) { const char *key = CAT_KEY[ED.cat]; if (!key || !t->val) return; store_preview(key, NULL);
   if (!strcmp(store_kept(key, st_def(ED.cat)), t->val)) { nudge_start(&b->nudge, K_OK); return; } store_set(key, t->val); app_edit_kick(1, 0.8f); sound_play(SND_TOGGLE); }
 static int edit_key(Board *b, int k) {
@@ -2503,7 +2506,7 @@ static int edit_key(Board *b, int k) {
     return 1; }
   st_build(); if (ED.sel >= SL.n || SL.it[ED.sel].off) ED.sel = st_first(); SItem *t = &SL.it[ED.sel];
   if (k == K_BACK) { if (ED.confirm) { st_fade_from(0); ED.confirm = 0; st_build(); st_sel(st_act_item(A_RESET)); } else { ED.inCard = 0; ED.confirm = 0; } sound_play(SND_TAB); return 1; } /* (to the rail: an unkept preview is undone) */
-  if ((k == K_LEFT || k == K_RIGHT) && t->kind == IK_STEP) { if (t->act == 0) st_scale(b, k); else st_volume(b, k); return 1; } /* (each step kept at once) */
+  if ((k == K_LEFT || k == K_RIGHT) && t->kind == IK_STEP) { if (t->act == 0) st_scale(b, k); else if (t->act == 2) st_trailer_delay(b, k); else st_volume(b, k); return 1; } /* (each step kept at once) */
   if (k == K_OK) {
     if (t->kind == IK_OPT || t->kind == IK_SW || t->kind == IK_TILE) st_commit(b, t);
     else if (t->kind == IK_SWITCH) {
@@ -2648,6 +2651,10 @@ static void st_item_draw(Board *b, int cat, const SItem *t, float X, float Y, in
     float d = rtl ? 1 : -1, px = rtl ? ex : ex - 28, vx = ex + d * (28 + 14 + 42), mxx = rtl ? ex + 28 + 14 + 84 + 14 : ex - 28 - 14 - 84 - 14 - 28, iy = cy - 14;
     icon_draw("plus", px, iy, 28, WHITE_A((int)((lv >= mx ? 70 : 240) * a))); icon_draw("minus", mxx, iy, 28, WHITE_A((int)((lv <= 40 ? 70 : 240) * a)));
     text_draw(sz, vx, cy - text_line_height(26) / 2.0f, 26, 700, tc, 0, 0, ALIGN_CENTER); }
+  else if (t->kind == IK_STEP && t->act == 2) { const char *v[8], *lb[8]; int n = settings_choices("bgTrailerDelay", v, lb, 8); const char *cur = store_get("bgTrailerDelay", settings_look_default("bgTrailerDelay")); int ci = 0; for (int i = 0; i < n; i++) if (!strcmp(v[i], cur)) ci = i; /* nuvio: trailer delay */
+    float d = rtl ? 1 : -1, px = rtl ? ex : ex - 28, vx = ex + d * (28 + 14 + 34), mxx = rtl ? ex + 28 + 14 + 68 + 14 : ex - 28 - 14 - 68 - 14 - 28, iy = cy - 14;
+    icon_draw("plus", px, iy, 28, WHITE_A((int)((ci >= n - 1 ? 70 : 240) * a))); icon_draw("minus", mxx, iy, 28, WHITE_A((int)((ci <= 0 ? 70 : 240) * a)));
+    text_draw(ci < n ? lb[ci] : "3s", vx, cy - text_line_height(26) / 2.0f, 26, 700, tc, 0, 0, ALIGN_CENTER); }
   else if (t->kind == IK_STEP) { const char *v[10]; int n = settings_choices("bgTrailerVol", v, NULL, 10); const char *cur = store_get("bgTrailerVol", settings_look_default("bgTrailerVol")); int ci = 0; for (int i = 0; i < n; i++) if (!strcmp(v[i], cur)) ci = i; /* Volume: ten steps */
     float vw = text_width("100", 26, 700, 0), sw = n * 13 - 4, sx0 = rtl ? ex + vw + 12 : ex - vw - 12 - sw; text_draw(cur, ex, cy - text_line_height(26) / 2.0f, 26, 700, tc, 0, 0, rtl ? ALIGN_LEFT : ALIGN_RIGHT);
     for (int i = 0; i < n; i++) { float qx = rtl ? sx0 + (n - 1 - i) * 13 : sx0 + i * 13; gfx_rrect(qx, cy - 7, 9, 14, 3, WHITE_A((int)((i <= ci ? 235 : 60) * a))); } }

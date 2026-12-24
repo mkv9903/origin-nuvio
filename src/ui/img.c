@@ -131,6 +131,30 @@ static Img *find(const char *url, unsigned h) { for (Img *i = table[h % BUCKETS]
    small PNG for their transparency): the next visit decodes that in a few ms instead of the full-size original */
 typedef struct { unsigned char *b; size_t n, cap; } WBuf;
 static void wbuf_put(void *ctx, void *data, int size) { WBuf *w = ctx; if (w->n + size > w->cap) { w->cap = (w->n + size) * 2; w->b = realloc(w->b, w->cap); } memcpy(w->b + w->n, data, size); w->n += size; }
+#define IMG_MAX_DIM_SCALED 8192
+#define IMG_MAX_PX_SCALED  32000000LL
+#define IMG_MAX_DIM_FULL   4096
+#define IMG_MAX_PX_FULL    12000000LL
+static int img_log_url(const char *src, char *out, size_t cap) {
+  if (!src) { snprintf(out, cap, "?"); return 0; }
+  const char *q = strchr(src, '?'); size_t n = q ? (size_t)(q - src) : strlen(src);
+  if (n >= cap) n = cap - 1;
+  memcpy(out, src, n); out[n] = 0; return (int)n;
+}
+static int img_dim_ok(int w, int h, int maxDim, long long maxPx, const char *fmt, const char *src) {
+  if (w <= 0 || h <= 0 || w > maxDim || h > maxDim || (long long)w * h > maxPx) {
+    char u[184]; img_log_url(src, u, sizeof u);
+    fprintf(stderr, "[memcap] img skipped %dx%d (%s) %s\n", w, h, fmt, u);
+    return 0;
+  }
+  return 1;
+}
+static void img_log_big(int w, int h, size_t len, const char *fmt, const char *src) {
+  if ((long long)w * h > 1920LL * 1080 || len > 1024u * 1024) {
+    char u[184]; img_log_url(src, u, sizeof u);
+    fprintf(stderr, "[memcap] img big %dx%d (%s) len=%zu %s\n", w, h, fmt, len, u);
+  }
+}
 static void small_save(const Img *im, const unsigned char *px, int w, int h) {
   if (!strncmp(im->src, "file://", 7) || w * h > 1280 * 720) return;
   int opaque = 1; for (long i = 3, n = (long)w * h * 4; i < n; i += 4) if (px[i] != 255) { opaque = 0; break; }
@@ -144,7 +168,9 @@ static void small_save(const Img *im, const unsigned char *px, int w, int h) {
 static int small_load(Img *im) {
   char key[2400]; snprintf(key, sizeof key, "sm:%dx%d:%s", im->w, im->h, im->url);
   size_t len = 0; unsigned char *data = cache_read(key, 14 * 86400, &len); if (!data) return 0;
-  int w, h, ch; unsigned char *px = stbi_load_from_memory(data, (int)len, &w, &h, &ch, 4); free(data);
+  int w, h, ch;
+  if (!stbi_info_from_memory(data, (int)len, &w, &h, &ch) || !img_dim_ok(w, h, IMG_MAX_DIM_FULL, IMG_MAX_PX_FULL, "thumb", im->src)) { free(data); return 0; }
+  unsigned char *px = stbi_load_from_memory(data, (int)len, &w, &h, &ch, 4); free(data);
   if (!px) return 0;
   if (im->wantPal && !im->palReady) { int st = 1; while ((w / st) * (h / st) > 40000) st++; palette_of(px, w, h, im->palAlpha, st, &im->pal); im->palReady = 1; }
   if (im->fit >= 0) { round_corners(px, w, h, im->radius); im->aspect = (float)im->w / im->h; } else im->aspect = (float)w / h;
@@ -156,7 +182,8 @@ static pthread_mutex_t decMu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t 
 #else
 #define DEC_SLOTS 2
 #endif
-static void dec_enter(void) { pthread_mutex_lock(&decMu); while (decBusy >= DEC_SLOTS) pthread_cond_wait(&decCv, &decMu); decBusy++; pthread_mutex_unlock(&decMu); }
+static int decSlotsMax = DEC_SLOTS;
+static void dec_enter(void) { pthread_mutex_lock(&decMu); while (decBusy >= decSlotsMax) pthread_cond_wait(&decCv, &decMu); decBusy++; pthread_mutex_unlock(&decMu); }
 static void dec_leave(void) { pthread_mutex_lock(&decMu); decBusy--; pthread_cond_signal(&decCv); pthread_mutex_unlock(&decMu); }
 static void load_(Img *im);
 static void decode_part(Img *im, unsigned char *data, size_t len, int fromNet, const char *key);
@@ -169,7 +196,18 @@ static void load_(Img *im) {
   if (!data && !strncmp(im->src, "file://", 7)) { FILE *f = fopen(im->src + 7, "rb"); if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 0) { data = malloc(n); len = fread(data, 1, n, f); } fclose(f); } } /* a bundled picture */
   else if (!data) { char nk[2100]; snprintf(nk, sizeof nk, "neg:%s", im->src); char np[1200];
     if (cache_file(nk, 86400, np, sizeof np)) { __atomic_add_fetch(&stNeg, 1, __ATOMIC_RELAXED); im->gone = 1; im->fails++; im->failAt = mono_s(); im->state = 3; return; } /* missing yesterday: not asked again for a day */
-    int st; data = net_fetch_sync(im->src, &len, &st, 20000); fromNet = 1;
+    int st; char fetchUrl[2048]; const char *reqUrl = im->src;
+    const char *orig = strstr(im->src, "image.tmdb.org/t/p/original/");
+    if (orig) { /* never pull raw multi-thousand-px originals (e.g. 14481x3568 logos) on any caller path */
+      const char *rep = (im->w > 0 && im->w <= 520 && im->h > 0 && im->h <= 520) ? "/t/p/w500/" : "/t/p/w1280/";
+      const char *p = orig + strlen("image.tmdb.org");
+      size_t pre = (size_t)(p - im->src), fl = strlen("/t/p/original/"), tl = strlen(rep), rest = strlen(p + fl);
+      if (pre + tl + rest + 1 <= sizeof fetchUrl) {
+        memcpy(fetchUrl, im->src, pre); memcpy(fetchUrl + pre, rep, tl); memcpy(fetchUrl + pre + tl, p + fl, rest + 1);
+        reqUrl = fetchUrl;
+      }
+    }
+    data = net_fetch_sync(reqUrl, &len, &st, 20000); fromNet = 1;
     if (!data && strstr(im->src, "images.metahub.space/")) { /* Metahub down, or without it: the same picture from TMDB, by the IMDb id in its address (kept under Metahub's) */
       const char *tt = strstr(im->src, "/tt"), *kind = strstr(im->src, "/background/") ? "backdrop_path" : strstr(im->src, "/poster/") ? "poster_path" : NULL;
       char id[16] = ""; if (tt) { size_t k = 1; while (k < 14 && tt[k] && tt[k] != '/') k++; snprintf(id, sizeof id, "%.*s", (int)(k - 1), tt + 1); }
@@ -208,33 +246,42 @@ static unsigned char *jpeg_scaled(const Img *im, const unsigned char *data, size
   pthread_once(&tjOnce, tj_open); if (!tj_init) return NULL;
   void *t = tj_init(); if (!t) return NULL;
   int w0, h0, sub, cs; unsigned char *px = NULL;
-  if (!tj_hdr(t, data, (unsigned long)len, &w0, &h0, &sub, &cs) && w0 > 0 && h0 > 0) {
+  if (!tj_hdr(t, data, (unsigned long)len, &w0, &h0, &sub, &cs) && img_dim_ok(w0, h0, IMG_MAX_DIM_SCALED, IMG_MAX_PX_SCALED, "jpeg-hdr", im->src)) {
     int n = 1; while (n < 8 && (w0 + 2 * n - 1) / (2 * n) >= im->w && (h0 + 2 * n - 1) / (2 * n) >= im->h) n *= 2; /* (cover: both sides at least the box) */
     int sw = (w0 + n - 1) / n, sh = (h0 + n - 1) / n;
-    px = malloc((size_t)sw * sh * 4);
-    if (px && !tj_dec(t, data, (unsigned long)len, px, sw, sw * 4, sh, 7 /* RGBA */, 0)) { *w = sw; *h = sh; }
-    else { free(px); px = NULL; } }
+    if (img_dim_ok(sw, sh, IMG_MAX_DIM_FULL, IMG_MAX_PX_FULL, "jpeg-scaled", im->src)) {
+      img_log_big(w0, h0, len, "jpeg-scaled", im->src);
+      px = malloc((size_t)sw * sh * 4);
+      if (px && !tj_dec(t, data, (unsigned long)len, px, sw, sw * 4, sh, 7 /* RGBA */, 0)) { *w = sw; *h = sh; }
+      else { free(px); px = NULL; } } }
   tj_destroy(t); return px;
 }
 #endif
 static void decode_part(Img *im, unsigned char *data, size_t len, int fromNet, const char *key) {
-  int w, h, ch = 4; unsigned char *px;
+  int w = 0, h = 0, ch = 4, skippedBig = 0; unsigned char *px = NULL;
   if (len > 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WEBP", 4)) { /* metahub serves WebP: decoded straight at the size it is shown (a third of the work for a poster) */
-    int w0 = 0, h0 = 0; px = NULL;
-    if (WebPGetInfo(data, len, &w0, &h0) && w0 > 0 && h0 > 0 && im->w > 0 && im->h > 0) {
-      float sx = (float)im->w / w0, sy = (float)im->h / h0, sc = sx > sy ? sx : sy; /* (cover: the larger factor) */
-      if (sc < 0.9f) { WebPDecoderConfig cf; if (WebPInitDecoderConfig(&cf)) { cf.options.use_scaling = 1; cf.options.scaled_width = (int)(w0 * sc + 0.999f); cf.options.scaled_height = (int)(h0 * sc + 0.999f);
-          cf.output.colorspace = MODE_RGBA; if (WebPDecode(data, len, &cf) == VP8_STATUS_OK) { px = cf.output.u.RGBA.rgba; w = cf.output.width; h = cf.output.height; cf.output.is_external_memory = 1; /* (ours now: freed with free()) */ } else WebPFreeDecBuffer(&cf.output); } } }
-    if (!px) px = WebPDecodeRGBA(data, len, &w, &h); }
+    int w0 = 0, h0 = 0;
+    if (WebPGetInfo(data, len, &w0, &h0)) {
+      if (!img_dim_ok(w0, h0, IMG_MAX_DIM_SCALED, IMG_MAX_PX_SCALED, "webp", im->src)) skippedBig = 1;
+      else {
+        img_log_big(w0, h0, len, "webp", im->src);
+        if (im->w > 0 && im->h > 0) {
+          float sx = (float)im->w / w0, sy = (float)im->h / h0, sc = sx > sy ? sx : sy; /* (cover: the larger factor) */
+          if (sc < 0.9f) { WebPDecoderConfig cf; if (WebPInitDecoderConfig(&cf)) { cf.options.use_scaling = 1; cf.options.scaled_width = (int)(w0 * sc + 0.999f); cf.options.scaled_height = (int)(h0 * sc + 0.999f);
+              cf.output.colorspace = MODE_RGBA; if (img_dim_ok(cf.options.scaled_width, cf.options.scaled_height, IMG_MAX_DIM_FULL, IMG_MAX_PX_FULL, "webp-scaled", im->src) && WebPDecode(data, len, &cf) == VP8_STATUS_OK) { px = cf.output.u.RGBA.rgba; w = cf.output.width; h = cf.output.height; cf.output.is_external_memory = 1; /* (ours now: freed with free()) */ } else WebPFreeDecBuffer(&cf.output); } } }
+        if (!px) { if (img_dim_ok(w0, h0, IMG_MAX_DIM_FULL, IMG_MAX_PX_FULL, "webp-full", im->src)) px = WebPDecodeRGBA(data, len, &w, &h); else skippedBig = 1; } } } }
   else {
 #if defined(SB_WEBOS) || defined(SB_TIZEN)
     if (!(px = jpeg_scaled(im, data, len, &w, &h)))
 #endif
-    px = stbi_load_from_memory(data, (int)len, &w, &h, &ch, 4); } /* (a JPEG at a half, quarter or eighth of its size when that still covers its box) */
+    { int w0 = 0, h0 = 0, c0 = 0;
+      if (len > (size_t)0x7fffffff || !stbi_info_from_memory(data, (int)len, &w0, &h0, &c0)) skippedBig = 0;
+      else if (!img_dim_ok(w0, h0, IMG_MAX_DIM_FULL, IMG_MAX_PX_FULL, "stbi", im->src)) skippedBig = 1;
+      else { img_log_big(w0, h0, len, "stbi", im->src); px = stbi_load_from_memory(data, (int)len, &w, &h, &ch, 4); } } } /* (a JPEG at a half, quarter or eighth of its size when that still covers its box) */
   if (px && fromNet) { int shownBig = !(im->fit >= 0) && (long)im->w * im->h > 1280L * 720; /* (no small copy is kept for those) */
     if (len <= 300 * 1024 || shownBig || !strncmp(im->src, "file://", 7)) cache_write(key, data, len); } /* a big original is not kept when its small copy is: a 783 KB backdrop pushed out dozens of posters */
   free(data);
-  if (!px) { fprintf(stderr, "[img] undecodable %s\n", im->src); im->fails++; im->failAt = mono_s(); im->state = 3; return; }
+  if (!px) { if (skippedBig) im->gone = 1; else fprintf(stderr, "[img] undecodable %s\n", im->src); im->fails++; im->failAt = mono_s(); im->state = 3; return; }
   if (im->wantPal && !im->palReady) { int st = 1; while ((w / st) * (h / st) > 40000) st++; palette_of(px, w, h, im->palAlpha, st, &im->pal); im->palReady = 1; }
   if (im->fit >= 0) { /* the exact box: crop (or stretch), scale, round the corners (fit 10 + shape: softened too) */
     int shape = im->fit % 10; float cx = 0, cy = 0, cw = (float)w, ch = (float)h, ba = (float)im->w / im->h, ta = (float)w / h;
@@ -275,6 +322,7 @@ static void *worker(void *a) { plat_thread_background(10); int wid = (int)(intpt
 }
 int img_init(const char *dir) {
   snprintf(cacheDir, sizeof cacheDir, "%s", dir);
+  decSlotsMax = DEC_SLOTS;
   for (int i = 0; i < WORKERS; i++) { pthread_t t; pthread_create(&t, NULL, worker, (void *)(intptr_t)i); pthread_detach(t); }
   return 1;
 }
