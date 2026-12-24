@@ -7,7 +7,7 @@
 - **App ID:** `io.github.mkv9903.originnuvio`
 - **Tile title:** `Origin Nuvio`
 - **Telemetry / crash reports:** Off (`CRASH_URL` unset in `sbkeys.h`)
-- **Upstream links/URLs:** Left unchanged from `upstream/main` for now.
+- **Upstream services & links:** Updates (`src/core/update.c`) and issue link (`src/screens/logcard.c`) point to `mkv9903/origin-nuvio` (auto-updates disabled by default). `Share logs` (`applog_share_start()` / `__logs`), upstream Discord (`__discord`), Ko-fi (`__support`), and the every-5th-start Thank You popup (`supportcard_tick()`) are disabled/hidden. `assets/whatsnew.json` is left untouched (its `support` URLs are ignored at load time). Internal binary name stays `stremioorigin`.
 
 ## Branch & merge workflow
 
@@ -39,6 +39,12 @@ git checkout nuvio && git merge main
 - `src/screens/settings.c` — Calls `nv_addons_force_next()` in `sync_now()` for Nuvio; uses `whos_profile_color()` / `whos_draw_profile()` on **Profiles** cards; always shows the TMDB row under **Keys** with the active source (`phone` / `Nuvio` / `built-in`), a **Use Nuvio’s TMDB key** option when available, and **Remove the TMDB key** falling back to built-in (or English).
 - `src/core/app.c`, `src/screens/detail.c`, `src/screens/board.c` — Hides the top bar (tabs + Settings/Search pill) completely on the Detail page while keeping the top-right clock/profile pill visible; adds **Auto-hide top bar** (`topBarAutoHide`) under **Home Studio → Layout** (and the Appearance fallback list), sliding the bar away after 3s on other screens (re-shown when focusing the bar, switching screens, or hovering the pointer near the top edge).
 - `src/core/tmdb.{h,c}` — Tracks TMDB key source with priority **phone > Nuvio cloud > built-in (`local.properties`)**; validates Nuvio keys asynchronously via `/configuration` (`net_get_hdr`) before activating, persists to `store_root` (`tmdbNvKey`, `tmdbNoNuvio`), and drops active Nuvio keys on logout / account switch.
+- `src/core/store.c`, `src/screens/board.c`, `src/screens/btrailer.c`, `src/screens/settings.c` — Adds **Home Studio → Trailers → Delay** (`bgTrailerDelay`: `1s`/`2s`/`3s`/`5s`/`8s`, default `3s`, per-profile).
+- `src/core/trailer.c` — Uses `IMDb → TMDB YT → Cinemeta YT` fallback order for trailers.
+- `src/core/stremio.c`, `src/ui/img.c`, `src/core/net.c`, `src/core/nuvio.c`, `src/main.c` — Rewrites oversized TMDB logo URLs (`/t/p/original/`, `w1280`, `w780`) to `/t/p/w500/` in `sb_logo_of()` (with fallback rewrite in `img.c`), adds pre-decode image dimension caps and response body caps with `[memcap]` logging, and caps glibc arenas (`M_ARENA_MAX=2`) with `malloc_trim(0)` on memory guard events.
+- `src/screens/whos.c` — Cold-start Back press uses `exit_ask()` ("Press again to exit") instead of entering Home without a profile.
+- `src/screens/lib.c`, `src/core/app.c` — Clears the Home backdrop when entering an empty Library.
+- `src/core/update.c`, `src/screens/logcard.c`, `src/core/applog.c`, `src/screens/settings.c`, `src/screens/supportcard.c`, `src/screens/welcome.c` — Repoints update/issue URLs to `mkv9903/origin-nuvio` (updates disabled unless `SB_UPD_GH` is set) and disables/hides `Share logs`, Discord, Ko-fi, and the support popup.
 - `tools/build.sh` — Adds the `linux` target and generates Nuvio keys into `build/<target>/sbkeys.h` (reads `$KEYS`, falling back to gitignored `local.properties`).
 - `pkg/appinfo.json`, `tools/package.sh`, and `SB_APP_ID` fallbacks — Updated to `io.github.mkv9903.originnuvio` / `Origin Nuvio`.
 
@@ -66,3 +72,30 @@ SB_SHOW=1 SB_ASSETS="$PWD/assets" ./build/linux/stremioorigin
 - Preview data & logs live in `~/.local/share/StremioOrigin`.
 - Controls: arrows, `Enter` (OK), `Esc`/`Backspace` (Back), `Space` (Play/Pause), `F1–F4` (Red/Green/Yellow/Blue), `PgUp`/`PgDn` (CH+/CH−).
 - Nuvio profiles (real avatars, exact hex colors, switching, PIN check, create, rename, recolor, avatar picker, and delete for slots 2–6) work in **Who's watching?** and **Settings → Profiles**. Setting/changing/clearing Nuvio cloud PINs stays in the official Nuvio app because Nuvio's public server API does not expose a PIN-write RPC.
+
+## Building & packaging for webOS (ARMv7)
+
+### Prerequisites
+
+`tools/build.sh` looks for toolchains under `.toolchains/` in the repo root (or `$HOME/origin-build`, overrideable via `ORIGIN_BUILD`):
+
+- **Zig 0.17.0** (`$ORIGIN_BUILD/zig-x86_64-linux-0.17.0/zig`, or override with `ZIG=...`)
+- **openlgtv webOS SDK sysroot** (`$ORIGIN_BUILD/sdk/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot`, or override with `SDK=...`)
+- **Python 3** (used for key header generation and `tools/scrub_ipk.py`)
+- **`ares-package`** (from `@webos-tools/cli` or `@webosose/ares-cli`) for creating the `.ipk`
+
+### Build & package commands
+
+```sh
+# Cross-compile the ARMv7 binary (build/webos/stremioorigin)
+tools/build.sh webos
+
+# Build (if needed) and package into dist/io.github.mkv9903.originnuvio_<version>_arm.ipk
+tools/package.sh
+```
+
+- If your environment uses an external symbol directory (for stripping/crash symbols), pass `SB_SYMBOLS="$PWD/.toolchains/symbols"` to both commands.
+- If `ares-package` cannot write to your default `$HOME`, run it with a writable temp home: `mkdir -p /tmp/ares-home && HOME=/tmp/ares-home tools/package.sh`.
+- Optional native libraries: `build/webos/libsbengine.so` (torrents) and `build/webos/libsbdts.so` (DTS / seek previews) are bundled automatically if present; without them the package still builds and runs, with those features unavailable.
+- Pass `KEYS=/dev/null` to build without embedding keys from `local.properties`.
+- Output: `dist/io.github.mkv9903.originnuvio_1.2.1_arm.ipk` (install manually on the TV via Developer Mode `ares-install` or Homebrew Channel).

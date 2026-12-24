@@ -1125,9 +1125,9 @@ static int load(void) {
     nw->ic = icon_exists(nw->icn) ? nw->icn : "g_spark";
     if (nw->t[0]) W.nnews++; }
   snprintf(W.note, sizeof W.note, "%s", js_str(j, "note", ""));
-  const cJSON *s = js_obj(j, "support"); snprintf(W.url, sizeof W.url, "%s", js_str(s, "url", "")); snprintf(W.gh, sizeof W.gh, "%s", js_str(s, "github", ""));
-  { const char *g = W.gh; if (!strncmp(g, "https://", 8)) g += 8; snprintf(W.ghShown, sizeof W.ghShown, "%s", g); }
-  snprintf(W.stitle, sizeof W.stitle, "%s", js_str(s, "title", "")); snprintf(W.smsg, sizeof W.smsg, "%s", js_str(s, "message", ""));
+  /* nuvio: ignore upstream Ko-fi and GitHub URLs from whatsnew.json (file left untouched) */
+  (void)js_obj(j, "support"); W.url[0] = 0; W.gh[0] = 0; W.ghShown[0] = 0;
+  W.stitle[0] = 0; W.smsg[0] = 0;
   cJSON_Delete(j);
   const char *u = W.url; if (!strncmp(u, "https://", 8)) u += 8; else if (!strncmp(u, "http://", 7)) u += 7; if (!strncmp(u, "www.", 4)) u += 4;
   snprintf(W.urlShown, sizeof W.urlShown, "%s", u);
@@ -1139,7 +1139,9 @@ static int load(void) {
 /* the tour (tour 1) or the version's page, over whatever is on screen */
 static void open_guide(int tour) {
   W.n = 0; W.tour = tour;
-  if (tour) { for (int i = 0; i < NTOUR; i++) { Page *pg = &W.p[W.n++]; memset(pg, 0, sizeof *pg); snprintf(pg->title, sizeof pg->title, "%s", TOUR[i].t); snprintf(pg->lead, sizeof pg->lead, "%s", TOUR[i].l);
+  if (tour) { for (int i = 0; i < NTOUR; i++) {
+      if (TOUR[i].pv == PV_THANKS) continue; /* nuvio: skip Share logs / Ko-fi step */
+      Page *pg = &W.p[W.n++]; memset(pg, 0, sizeof *pg); snprintf(pg->title, sizeof pg->title, "%s", TOUR[i].t); snprintf(pg->lead, sizeof pg->lead, "%s", TOUR[i].l);
       for (int b = 0; b < MAXB && TOUR[i].b[b]; b++) { snprintf(pg->b[b], sizeof pg->b[b], "%s", TOUR[i].b[b]); pg->ic[b] = TOUR[i].ic[b]; pg->nb++; } pg->pv = TOUR[i].pv; pg->ctl = TOUR[i].ctl;
       if (pg->pv == PV_CUSTOM && home_rows_only()) snprintf(pg->b[0], sizeof pg->b[0], "%s", "Arrange rows"); /* (a rows-only face: no layout, colours or trailers to promise; the words its Settings row has) */
       if (pg->pv == PV_YOURKEYS) { int tm = !tmdb_builtin(), tk = !trakt_builtin(); ykOff = 0; /* (a key this build carries is not asked for: its step goes, and the page with both) */
@@ -1177,7 +1179,7 @@ void welcome_open_now(void) {
   W.in.on = 0; W.fromSignIn = 1; /* already in: the loading fades off it, its glows carrying on */
 }
 void welcome_show_guide(void) { if (W.open && !W.closing) return; load(); W.checked = 1; open_guide(1); }
-const char *welcome_support_url(void) { if (!W.url[0]) load(); return W.url; }
+const char *welcome_support_url(void) { return ""; } /* nuvio: Ko-fi removed */
 void welcome_show_whatsnew(void) { if ((W.open && !W.closing) || !load()) return; W.checked = 1; open_guide(0); } /* Settings > About: the version's page again */
-const char *welcome_github_url(void) { if (!W.url[0]) load(); return W.gh; }
+const char *welcome_github_url(void) { return "https://github.com/mkv9903/origin-nuvio"; } /* nuvio: point to fork */
 

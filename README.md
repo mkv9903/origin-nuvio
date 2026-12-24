@@ -1,24 +1,32 @@
-![Stremio Origin](docs/header-rounded.png)
-
 <p align="center">
-  <img src="docs/logo-pill.png" width="200" alt="Stremio Origin" align="middle">
+  <img src="pkg/largeIcon.png" width="128" alt="Origin Nuvio" align="middle">
   &nbsp;&nbsp;&nbsp;&nbsp;
   <img src="docs/platform-lg.svg" height="72" alt="LG" align="middle">
 </p>
 
-<h1 align="center">Stremio Origin for LG webOS</h1>
+<h1 align="center">Origin Nuvio for LG webOS</h1>
 
-<p align="center">A native app for Stremio addons, written in C.</p>
+<p align="center">A native app for Stremio and Nuvio addons, written in C.</p>
 
-<p align="center"><em>Stremio™ is a trademark of its owner. Stremio Origin is independent and unofficial, and is not affiliated with, endorsed by or sponsored by Stremio. LG is a trademark of its owner; its logo only shows which platform this is for.</em></p>
+<p align="center"><em>Stremio™ is a trademark of its owner. Origin Nuvio is an independent, unofficial fork of Stremio Origin and is not affiliated with, endorsed by, or sponsored by Stremio. LG is a trademark of its owner; its logo only shows which platform this is for.</em></p>
 
 <p align="center">You bring your own Stremio or Nuvio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
 
-> **Origin Nuvio fork (`io.github.mkv9903.originnuvio`)**
->
-> This repository (`mkv9903/origin-nuvio`, default branch `nuvio`) is an unofficial fork of [`stremio-origin/webos`](https://github.com/stremio-origin/webos) that adds **Nuvio** account, profile (avatars, hex colors, PIN verification, create/rename/recolor/delete), addon, Home catalog order, and library/progress sync alongside Stremio. Telemetry/crash reporting is off, the Detail page hides the top bar (keeping the clock/profile pill), **Home Studio → Layout** adds an **Auto-hide top bar** switch, and Indian-language audio/subtitle detection is improved.
->
-> See [docs/nuvio.md](docs/nuvio.md) for fork architecture, local keys, Linux preview, and webOS ARMv7 build steps. *(ARMv7 `.ipk` builds cleanly on Linux; TV testing on LG 32LK628BPTF / webOS 4.4 is in progress.)*
+## What's New in Origin Nuvio
+An unofficial fork of [`stremio-origin/webos`](https://github.com/stremio-origin/webos) (`io.github.mkv9903.originnuvio`, default branch `nuvio`):
+
+- **Nuvio integration**
+  - Sign in with Nuvio (QR code or email) alongside existing Stremio login
+  - Profiles synced with Nuvio: real avatars, hex colors, PIN verification, and create / rename / recolor / delete
+  - Addon, Home catalog order, library, watch progress, and watched history sync
+  - TMDB API key fallback from your Nuvio profile (alongside phone entry and build-time `local.properties`)
+- **UI & remote UX**
+  - New Origin Nuvio icon and name
+  - Detail page hides the top bar (keeping the clock/profile pill)
+  - **Home Studio → Layout:** **Auto-hide top bar** toggle
+  - **Home Studio → Trailers:** **Delay** setting (`1s`–`8s`, default `3s`)
+
+See [docs/nuvio.md](docs/nuvio.md) for fork architecture, local keys, Linux preview, and webOS ARMv7 build steps.
 
 ## Features
 - Seek previews: a picture of the film on the seek bar, for debrid and direct links
@@ -54,20 +62,14 @@
 - 28 languages, Arabic included (right to left); updates and Share logs from the app
 
 ## Install
-LG TVs on webOS 3 or later (ARM). With the Homebrew Channel, search for Stremio Origin. If it doesn't show up, add the repository `https://stremio-origin.github.io/webos/apps.json`. Or install the `.ipk` from [Releases](https://github.com/stremio-origin/webos/releases) with the TV in Developer Mode.
+LG TVs on webOS 3 or later (ARM). Install the `.ipk` from [Origin Nuvio Releases](https://github.com/mkv9903/origin-nuvio/releases) (or build your own using [docs/nuvio.md](docs/nuvio.md)) with the TV in Developer Mode (`ares-install`) or the Homebrew Channel.
 
 ## Compatibility
-Developed and tested on webOS 4.4, and reported working by users on webOS 3 to 26. [More](docs/compatibility.md).
+Tested on **LG webOS 4.4.3** (LG 32LK628BPTF, ARMv7).
 
 ## Privacy
-- Sign-in goes directly to Stremio. Your account stays on the TV.
-- A short, scrubbed device report goes out once a day, and crash reports when the app crashes, so problems can be fixed per device. One switch turns them off: Settings > About. Never titles, links or accounts. [More](https://stremioorigin.com/privacy/)
-- Share logs are sent only when you press Share logs.
-
-## Trakt
-Trakt is optional. You link it with a code and the sign-in stays on the TV. While it is linked, what you watch is added to your Trakt history. The app also reads your Trakt name and stats, history, watchlist, recommendations, watched marks and paused positions, only to show them in the app. Unlink any time: Settings > Trakt > Disconnect Trakt.
-
-Stremio Origin uses Trakt but is not endorsed or certified by Trakt.
+- Sign-in goes directly to Stremio or Nuvio. Your account stays on the TV.
+- Device telemetry and automatic crash reporting are **disabled** in this fork.
 
 ## Support
 - Report bugs/issues for this fork: [mkv9903/origin-nuvio/issues](https://github.com/mkv9903/origin-nuvio/issues)
